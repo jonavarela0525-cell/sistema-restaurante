@@ -161,6 +161,7 @@ function factura(f, o) {
   if (f.delivery) t.dos('Delivery', n2(f.delivery));
   t.negrita(1).tam(1, 2).dos('TOTAL L', n2(f.totalPagar)).tam(1, 1).negrita(0);
   if (f.metodo === 'Crédito') t.dos('Saldo pendiente', n2(f.saldo));
+  else if (f.metodo === 'Mixto' && f.pagos) { for (const k of ['Efectivo', 'Tarjeta', 'Transferencia']) if (f.pagos[k]) t.dos(k, n2(f.pagos[k])); if (f.cambio) t.dos('Cambio', n2(f.cambio)); }
   else t.ln(`${f.metodo} ${n2(f.recibido)}${f.metodo === 'Efectivo' && f.cambio ? ' - Cambio ' + n2(f.cambio) : ''}`);
   if (f.metodo === 'Crédito') t.ln().ln().ln('Firma: ' + '_'.repeat(Math.max(10, C - 8)));
   if (f.fiscal) {
