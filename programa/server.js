@@ -16,7 +16,7 @@ process.removeAllListeners('warning');
 const { DatabaseSync } = require('node:sqlite');
 const IMP = require('./impresion.js');
 
-const VERSION = '2.9.0';
+const VERSION = '3.0.0';
 const REPO_ACTUALIZACIONES = 'jonavarela0525-cell/sistema-restaurante'; // usuario/repositorio en GitHub
 const BASE = __dirname;
 const DATA_DIR = path.join(BASE, 'datos');
@@ -133,7 +133,7 @@ function derivar(p, d) {
   if (!d) return d;
   const top = p.split('/')[0];
   if (top === 'mesas' && d.enviados === null) d.enviados = {};
-  if (top === 'insumos') {
+  if (top === 'insumos' || top === 'mobiliario') {
     if (isObj(d.movs)) d.stock = r3(Object.values(d.movs).reduce((a, v) => a + (Number(v) || 0), 0));
   }
   if (top === 'facturas' && d.metodo === 'Crédito') {
@@ -208,7 +208,8 @@ function checkWrite(u, op, p, data, existe) {
     case 'config': NO(); break; // el correlativo solo se toca con /api/siguiente
     case 'platos': NO(); break;
     case 'cierres': if (op === 'set') return; NO(); break; // el arqueo lo puede hacer quien está en la caja
-    case 'insumos': NO(); break; // el stock se mueve con /api/stock
+    case 'insumos': case 'mobiliario': NO(); break; // el stock se mueve con /api/stock
+    case 'revisiones': if (op === 'set' && !existe) return; NO(); break; // revisión semanal del mobiliario
     case 'varias': { // ventas varias: se agregan sin factura y al final se facturan juntas
       if (op === 'set' && !existe && isObj(data) && data.facturada === false) return;
       const cur = readDoc(p);
@@ -485,7 +486,7 @@ async function api(req, res, url) {
         const top = b.path.split('/')[0];
         let o = op, data = b.data;
         if (o === 'update' && !cur) throw err(400, 'El documento no existe');
-        if (top === 'insumos' && o !== 'delete') {
+        if ((top === 'insumos' || top === 'mobiliario') && o !== 'delete') {
           // la existencia se guarda como movimientos: un ajuste es la diferencia con lo que hay
           data = { ...data }; const quiere = 'stock' in data ? r3(Number(data.stock) || 0) : null; delete data.stock; delete data.movs;
           if (cur) { o = 'update'; if (quiere !== null) { const d = r3(quiere - Number(cur.stock || 0)); data.movs = d ? { [movKey('a')]: d } : {}; } }
@@ -506,20 +507,25 @@ async function api(req, res, url) {
     // movimientos de inventario atómicos: [{id, delta}] ; usuarios solo pueden descontar/devolver por ventas
     const b = await body(req);
     const movs = Array.isArray(b.movs) ? b.movs : [];
-    if (!isAdmin(u) && !['venta', 'anulacion'].includes(b.motivo)) throw err(403, 'Solo el administrador');
+    const col = b.col === 'mobiliario' ? 'mobiliario' : 'insumos';
+    // venta: descuenta · varias: devuelve lo de una venta varia quitada · revision: conteo semanal del mobiliario
+    if (!isAdmin(u) && !['venta', 'anulacion', 'varias', 'revision'].includes(b.motivo)) throw err(403, 'Solo el administrador');
     if (b.motivo === 'anulacion' && !isAdmin(u)) throw err(403, 'Solo el administrador');
+    if (b.motivo === 'revision' && col !== 'mobiliario') throw err(400, 'La revisión es solo para mobiliario');
     tx(() => {
       for (const m of movs) {
-        const p = 'insumos/' + m.id; parsePath(p, true);
+        const p = col + '/' + m.id; parsePath(p, true);
         const cur = readDoc(p); if (!cur) continue;
         const d = r3(Number(m.delta)); if (!isFinite(d) || !d) continue;
-        if (!isAdmin(u) && d > 0) throw err(403, 'No permitido');
-        const upd = { movs: { [movKey(b.motivo === 'venta' ? 'v' : b.motivo === 'anulacion' ? 'n' : 'e')]: d } };
+        if (!isAdmin(u) && b.motivo === 'venta' && d > 0) throw err(403, 'No permitido');
+        if (!isAdmin(u) && b.motivo === 'varias' && d < 0) throw err(403, 'No permitido');
+        const pre = { venta: 'v', anulacion: 'n', varias: 'n', revision: 'r' }[b.motivo] || 'e';
+        const upd = { movs: { [movKey(pre)]: d } };
         if (isAdmin(u) && m.costo != null && isFinite(Number(m.costo))) upd.costo = Number(m.costo);
         escribirLocal('update', p, upd);
       }
     });
-    emitir(['insumos']);
+    emitir([col]);
     return send(res, 200, { ok: true });
   }
   if (route === 'siguiente' && req.method === 'POST') {
