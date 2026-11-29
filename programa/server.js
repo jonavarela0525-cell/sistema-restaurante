@@ -16,7 +16,7 @@ process.removeAllListeners('warning');
 const { DatabaseSync } = require('node:sqlite');
 const IMP = require('./impresion.js');
 
-const VERSION = '2.8.0';
+const VERSION = '2.9.0';
 const REPO_ACTUALIZACIONES = 'jonavarela0525-cell/sistema-restaurante'; // usuario/repositorio en GitHub
 const BASE = __dirname;
 const DATA_DIR = path.join(BASE, 'datos');
@@ -209,6 +209,12 @@ function checkWrite(u, op, p, data, existe) {
     case 'platos': NO(); break;
     case 'cierres': if (op === 'set') return; NO(); break; // el arqueo lo puede hacer quien está en la caja
     case 'insumos': NO(); break; // el stock se mueve con /api/stock
+    case 'varias': { // ventas varias: se agregan sin factura y al final se facturan juntas
+      if (op === 'set' && !existe && isObj(data) && data.facturada === false) return;
+      const cur = readDoc(p);
+      if (op === 'update' && existe && cur.facturada !== true && soloClaves(data, ['facturada', 'factura', 'facturaId', 'facturadaEn', 'facturadaPor', 'anulado', 'anuladoPor', 'anuladoEn'])) return;
+      NO(); break;
+    }
     case 'mesas': if (op !== 'update' || !soloClaves(data, ['items', 'abiertaEn', 'mesero', 'enviados', 'cliente'])) NO(); break;
     case 'facturas':
       if (op === 'set' && !existe) return;

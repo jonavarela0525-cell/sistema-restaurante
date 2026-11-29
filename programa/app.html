@@ -251,6 +251,7 @@ function vMesas(){
   if(!ms.length)return `<div class="card empty"><p><b>Aún no hay mesas.</b></p>${S.isAdmin?`<button class="btn p" data-act="crearMesas">Crear 10 mesas + Para llevar</button><p class="mute">También puedes crearlas una por una en Ajustes.</p>`:''}</div>`;
   const oc=ms.filter(m=>(m.items||[]).length);
   return `<div class="row"><h2 class="sp">Mesas</h2><span class="mute">${oc.length} ocupada${oc.length===1?'':'s'}</span></div>
+  ${tarjetaVarias()}
   <div class="grid">${ms.map(m=>{const n=(m.items||[]).length;return `<button class="mesa ${n?'oc':''}" data-act="abrirMesa" data-id="${esc(m.id)}"><b>${esc(m.nombre)}</b>${m.cliente?`<div style="font-weight:600;color:var(--acc)">👤 ${esc(m.cliente)}</div>`:''}${n?`<div>${L(totalItems(m.items))}</div><div class="mute">${n} producto${n===1?'':'s'} · ${tiempo(m.abiertaEn)}</div>${comandasOn()&&pendientesCocina(m).length?'<span class="pill w" style="margin-top:4px">⏳ Sin enviar a cocina</span>':''}`:'<div class="mute">Libre</div>'}</button>`}).join('')}</div>`;
 }
 function vOrden(){
@@ -262,7 +263,7 @@ function vOrden(){
    <div class="card"><div class="row"><h3 class="sp" style="margin:0 0 6px">Orden</h3>${comandasOn()&&pendientesCocina(m).length?`<button class="btn sm p" data-act="comandaYa">🍳 Enviar a cocina (${pendientesCocina(m).length})</button>`:''}</div>${items.length?`<div class="list">${items.map(it=>`<div class="it"><div class="sp"><div><b>${esc(it.nombre)}</b></div><div class="mute">${L(it.precio)} c/u${it.nota?' · '+esc(it.nota):''}</div>${estadoCocina(m,it)}<button class="btn sm" style="margin-top:4px;padding:3px 8px" data-act="nota" data-k="${esc(it.k)}">${it.nota?'Editar nota':'+ Nota'}</button></div><div class="r"><div class="qty"><button data-act="menos" data-k="${esc(it.k)}">−</button><b>${it.cant}</b><button data-act="mas" data-k="${esc(it.k)}">+</button></div><div class="mute" style="margin-top:4px">${L(it.precio*it.cant)}</div></div></div>`).join('')}</div>`:'<p class="mute">Toca un plato del menú para agregarlo.</p>'}</div>
    <div class="card"><h3 style="margin-top:0">Menú</h3>${platos.length?`<input id="buscar" placeholder="Buscar plato…" value="${esc(S.q)}" autocomplete="off"><div class="chips">${cats.map(c=>`<button class="chip ${S.cat===c?'on':''}" data-act="cat" data-c="${esc(c)}">${esc(c)}</button>`).join('')}</div><div id="gridPlatos" class="grid">${gridPlatos(platos)}</div>`:`<p class="mute">No hay platos en el menú. Agrégalos en la pestaña Menú.</p>`}</div>
   </div>
-  ${items.length?`<div class="paybar"><div class="sp"><div style="font-size:12px;opacity:.8">Total (ISV incluido)</div><b style="font-size:20px">${L(totalItems(items))}</b></div>${S.canWrite&&S.info.factura!==false?'<button class="btn p" data-act="cobrar">Cobrar</button>':S.info.factura===false?'<span class="mute" style="color:#fff;opacity:.8;font-size:12px;text-align:right">Se cobra en<br>la caja</span>':''}</div>`:''}`;
+  ${items.length?`<div class="paybar"><div class="sp"><div style="font-size:12px;opacity:.8">Total (ISV incluido)</div><b style="font-size:20px">${L(totalItems(items))}</b></div>${S.canWrite?'<button class="btn" data-act="aVarias" style="margin-right:6px">🛒 Ventas varias</button>':''}${S.canWrite&&S.info.factura!==false?'<button class="btn p" data-act="cobrar">Cobrar</button>':S.info.factura===false?'<span class="mute" style="color:#fff;opacity:.8;font-size:12px;text-align:right">Se cobra en<br>la caja</span>':''}</div>`:''}`;
 }
 function gridPlatos(platos){
   const q=S.q.trim().toLowerCase();
@@ -276,6 +277,81 @@ async function crearMesas(){
   await W('mesas/llevar','set',{nombre:'Para llevar',orden:99,items:[],abiertaEn:null});toast('Mesas creadas')}catch(e){}
 }
 function twoTapGuard(){return S.canWrite||(toast('Solo lectura'),false)}
+
+/* ---------- VENTAS VARIAS (se cobran sin factura y al final se emite una sola factura) ---------- */
+const variasPend=()=>(S.varias||[]).filter(v=>v.facturada!==true&&!v.anulado);
+const totVarias=vs=>r2(vs.reduce((a,v)=>a+Number(v.total||0),0));
+function variasAgrupar(vs){const g={};vs.forEach(v=>(v.items||[]).forEach(it=>{const k=it.platoId+'|'+it.precio+'|'+it.tasa;g[k]=g[k]||{...it,cant:0,nota:''};g[k].cant+=Number(it.cant)}));return Object.values(g).sort((a,b)=>String(a.nombre).localeCompare(b.nombre))}
+function tarjetaVarias(){
+  const p=variasPend();const h=p.filter(v=>v.dia===hoy()),vj=p.filter(v=>v.dia<hoy());
+  if(!p.length)return '';
+  return `<div class="card click" data-act="verVarias" style="margin-bottom:10px;border:2px solid var(--acc);cursor:pointer"><div class="row"><div class="sp"><b>🛒 Ventas varias sin facturar</b><div class="mute">${h.length?`Hoy: ${L(totVarias(h))} · ${h.length} venta${h.length===1?'':'s'}`:''}${vj.length?`${h.length?' · ':''}<span style="color:var(--bad)">Días anteriores: ${L(totVarias(vj))}</span>`:''}</div></div><span class="btn sm p">Ver / facturar</span></div></div>`;
+}
+function aVarias(){
+  const id=S.mesaAbierta;const m=S.mesas[id];const items=(m.items||[]);if(!items.length)return;
+  const pend=comandasOn()?pendientesCocina(m).length:0;
+  openModal(`<h2>Ventas varias · ${esc(m.nombre)}</h2>
+   <p class="mute" style="margin-top:0">El cliente paga ahora y la venta se guarda en el acumulado del día, <b>sin factura</b>. Al final de la jornada se emite una sola factura a Consumidor Final con todas las ventas varias.</p>
+   <table class="t">${items.map(it=>`<tr><td>${it.cant} × ${esc(it.nombre)}</td><td class="r">${L(it.precio*it.cant)}</td></tr>`).join('')}<tr><td><b>Total</b></td><td class="r"><b>${L(totalItems(items))}</b></td></tr></table>
+   ${pend?`<label class="check"><input type="checkbox" id="vCoc" checked> Enviar comanda a cocina (${pend} pendiente${pend===1?'':'s'})</label>`:''}
+   <div class="row" style="margin-top:16px"><button class="btn" data-x="cancel">Cancelar</button><button class="btn p sp" id="vOk">Agregar a ventas varias (${L(totalItems(items))})</button></div>`,
+  sh=>{sh.querySelector('[data-x=cancel]').onclick=closeModal;
+    sh.querySelector('#vOk').onclick=async e=>{const b=e.currentTarget;b.disabled=true;b.textContent='Guardando…';
+      try{const its=items.map(it=>({nombre:it.nombre,platoId:it.platoId,precio:Number(it.precio),tasa:Number(it.tasa),cant:Number(it.cant),nota:it.nota||'',receta:((S.platos[it.platoId]||{}).receta||[]).map(r=>({insumoId:r.insumoId,cantidad:Number(r.cantidad)}))}));
+        const ahora=new Date();const v={dia:jornada(ahora),fecha:ahora.toISOString(),mesa:m.nombre,cliente:m.cliente||'',items:its,total:totalItems(its),facturada:false,por:S.uid||null,porNombre:(S.yo&&S.yo.nombre)||'',equipo:S.info.equipo||''};
+        await W('varias/'+nid(),'set',v);
+        const coc=sh.querySelector('#vCoc');if(coc&&coc.checked){try{await api('comanda',{mesaId:id})}catch(_){}}
+        await mutate('mesas',id,()=>({items:[],abiertaEn:null,mesero:null,enviados:null,cliente:''})).catch(()=>{});
+        await moverInventario(its,1);
+        S.mesaAbierta=null;closeModal();render();toast('Agregado a ventas varias: '+L(v.total));
+      }catch(er){toast(er&&er.message?er.message:'No se pudo guardar');b.disabled=false;b.textContent='Agregar a ventas varias'}};
+  });
+}
+function verVarias(){
+  const p=variasPend();const dias=[...new Set(p.map(v=>v.dia))].sort();
+  const puedeFacturar=S.canWrite&&S.info.factura!==false;
+  openModal(`<h2>🛒 Ventas varias sin facturar</h2>
+   ${p.length?dias.map(d=>{const vs=p.filter(v=>v.dia===d);const gr=variasAgrupar(vs);return `<div class="card" style="margin:10px 0">
+     <div class="row"><b class="sp">${d===hoy()?'Jornada de hoy':'Jornada del '+fechaCorta(d)} · ${L(totVarias(vs))}</b></div>
+     <p class="mute" style="margin:4px 0">Productos</p><table class="t">${gr.map(x=>`<tr><td>${x.cant} × ${esc(x.nombre)}</td><td class="r">${L(x.precio*x.cant)}</td></tr>`).join('')}</table>
+     <p class="mute" style="margin:10px 0 4px">Ventas registradas</p><div class="list">${vs.sort((a,b)=>String(a.fecha).localeCompare(b.fecha)).map(v=>`<div class="it"><div class="sp"><b>${L(v.total)}</b> <span class="mute">${new Date(v.fecha).toLocaleTimeString('es-HN',{hour:'2-digit',minute:'2-digit'})} · ${esc(v.mesa)}${v.cliente?' · '+esc(v.cliente):''} · ${esc(v.porNombre||'')}</span><div class="mute">${(v.items||[]).map(it=>it.cant+'× '+esc(it.nombre)).join(', ')}</div></div>${S.canWrite?`<button class="btn sm d" data-x="quitar" data-id="${esc(v.id)}">Quitar</button>`:''}</div>`).join('')}</div>
+     ${puedeFacturar?`<button class="btn p full" style="margin-top:10px" data-x="facturar" data-d="${esc(d)}">Facturar ${d===hoy()?'ventas varias de hoy':'jornada del '+fechaCorta(d)} (${L(totVarias(vs))})</button>`:'<p class="mute">La factura se emite en la computadora de la caja.</p>'}
+   </div>`}).join(''):'<p class="mute">No hay ventas varias pendientes.</p>'}
+   <div class="row" style="margin-top:12px"><button class="btn sp" data-x="close">Cerrar</button></div>`,
+  sh=>{sh.querySelector('[data-x=close]').onclick=closeModal;
+    sh.addEventListener('click',async e=>{const b=e.target.closest('[data-x=quitar],[data-x=facturar]');if(!b)return;
+      if(b.dataset.x==='quitar'){const v=p.find(x=>x.id===b.dataset.id);if(!v)return;if(!b.dataset.armed){b.dataset.armed='1';b.textContent='¿Quitar '+L(v.total)+'?';return}
+        b.disabled=true;try{await W('varias/'+v.id,'update',{anulado:true,anuladoPor:S.uid||null,anuladoEn:new Date().toISOString()});await moverInventario(v.items,-1);toast('Venta quitada: '+L(v.total));closeModal();if(variasPend().length)setTimeout(verVarias,300)}catch(er){b.disabled=false}return}
+      facturarVarias(b.dataset.d)});
+  });
+}
+function facturarVarias(d){
+  const vs=variasPend().filter(v=>v.dia===d);if(!vs.length){toast('No hay nada que facturar');return}
+  const gr=variasAgrupar(vs);const t=calc(gr);
+  openModal(`<h2>Facturar ventas varias</h2>
+   <p class="mute" style="margin-top:0">${d===hoy()?'Jornada de hoy':'Jornada del '+fechaCorta(d)} · ${vs.length} venta${vs.length===1?'':'s'}. Se emite una sola factura a <b>Consumidor Final</b>.</p>
+   <table class="t">${gr.map(x=>`<tr><td>${x.cant} × ${esc(x.nombre)}</td><td class="r">${L(x.precio*x.cant)}</td></tr>`).join('')}
+   ${t.gravado15?`<tr><td>Gravado 15%</td><td class="r">${L(t.gravado15)}</td></tr><tr><td>ISV 15%</td><td class="r">${L(t.isv15)}</td></tr>`:''}${t.gravado18?`<tr><td>Gravado 18%</td><td class="r">${L(t.gravado18)}</td></tr><tr><td>ISV 18%</td><td class="r">${L(t.isv18)}</td></tr>`:''}${t.exento?`<tr><td>Exento</td><td class="r">${L(t.exento)}</td></tr>`:''}
+   <tr><td><b>Total</b></td><td class="r"><b>${L(t.total)}</b></td></tr></table>
+   <label>¿Cómo se cobró?</label><div class="seg" id="vfM">${['Efectivo','Tarjeta','Transferencia'].map((x,i)=>`<button class="chip ${i===0?'on':''}" data-m="${x}">${x}</button>`).join('')}</div>
+   <div class="row" style="margin-top:16px"><button class="btn" data-x="cancel">Cancelar</button><button class="btn p sp" id="vfOk">Emitir factura ${L(t.total)}</button></div>`,
+  sh=>{let metodo='Efectivo';sh.querySelector('[data-x=cancel]').onclick=closeModal;
+    sh.querySelector('#vfM').onclick=e=>{const b=e.target.closest('[data-m]');if(!b)return;metodo=b.dataset.m;sh.querySelectorAll('#vfM .chip').forEach(c=>c.classList.toggle('on',c===b))};
+    sh.querySelector('#vfOk').onclick=async e=>{const b=e.currentTarget;b.disabled=true;b.textContent='Emitiendo…';
+      try{const n=S.negocio;const conCAI=!!(n.cai&&n.rangoDesde&&n.rangoHasta);
+        if(conCAI&&n.fechaLimite&&hoy()>n.fechaLimite)throw new Error('La fecha límite de emisión del CAI ya venció. Actualiza el CAI en Ajustes.');
+        const nro=await siguienteNumero(conCAI);const numero=conCAI?(n.prefijo||'')+String(nro).padStart(8,'0'):'INT-'+String(nro).padStart(6,'0');
+        const ahora=new Date();const its=gr.map(x=>({nombre:x.nombre,platoId:x.platoId,precio:Number(x.precio),tasa:Number(x.tasa),cant:Number(x.cant),nota:'',receta:x.receta||[]}));
+        const f={numero,nro,fiscal:conCAI,fecha:ahora.toISOString(),dia:d,mesa:'Ventas varias',cliente:'Consumidor Final',rtn:'',items:its,...t,servicio:0,servicioPct:0,propina:0,delivery:0,totalPagar:t.total,metodo,recibido:t.total,cambio:0,
+          cajero:S.uid||null,anulada:false,creditoPendiente:false,saldo:0,varias:true,variasIds:vs.map(v=>v.id),
+          emisor:{nombre:n.nombre||'',razon:n.razon||'',rtn:n.rtn||'',direccion:n.direccion||'',telefono:n.telefono||'',correo:n.correo||'',cai:n.cai||'',prefijo:n.prefijo||'',rangoDesde:n.rangoDesde||'',rangoHasta:n.rangoHasta||'',fechaLimite:n.fechaLimite||'',leyenda:n.leyenda||''}};
+        const fid=nid();await W('facturas/'+fid,'set',f);
+        for(const v of vs){try{await W('varias/'+v.id,'update',{facturada:true,factura:numero,facturaId:fid,facturadaEn:ahora.toISOString(),facturadaPor:S.uid||null})}catch(_){}}
+        closeModal();verFactura({id:fid,...f});
+        if(S.negocio.autoImprimir!==false)mandarAImprimir({tipo:'factura',facturaId:fid,f:{id:fid,...f}});
+      }catch(er){toast(er&&er.message?er.message:'No se pudo emitir');b.disabled=false;b.textContent='Emitir factura'}};
+  });
+}
 function cambiarItems(fn){const id=S.mesaAbierta;return mutate('mesas',id,cur=>{const items=(cur.items||[]).map(x=>({...x}));const nuevo=fn(items);if(!nuevo)return null;const upd={items:nuevo};if(!(cur.items||[]).length&&nuevo.length){upd.abiertaEn=new Date().toISOString();upd.mesero=S.uid||null}if(!nuevo.length){upd.abiertaEn=null}return upd}).catch(()=>{})}
 
 /* ---------- COBRO / FACTURA ---------- */
@@ -521,7 +597,7 @@ function verFactura(f){
     sh.querySelector('[data-x=print]').onclick=()=>mandarAImprimir({tipo:'factura',facturaId:f.id,f});
     const d=sh.querySelector('[data-x=dl]');if(d)d.onclick=()=>descargar('Factura-'+f.numero.replace(/[^\w-]/g,'_')+'.html',facturaDoc(f));
     const a=sh.querySelector('[data-x=anular]');if(a)a.onclick=async()=>{if(f.metodo==='Crédito'&&r2(f.saldo)<r2(f.totalPagar)){toast('Esta factura ya tiene abonos registrados; no se puede anular');return}if(!twoTap(a,'¿Anular? Se devolverá el inventario'))return;a.disabled=true;
-      try{await W('facturas/'+f.id,'update',{anulada:true,creditoPendiente:false,saldo:0,anuladaEn:new Date().toISOString(),anuladaPor:S.uid||null});await moverInventario(f.items,-1);toast('Factura anulada');closeModal();if(S.rep.data)cargarReporte()}catch(e){a.disabled=false}};
+      try{await W('facturas/'+f.id,'update',{anulada:true,anuladaEn:new Date().toISOString(),anuladaPor:S.uid||null});await moverInventario(f.items,-1);toast('Factura anulada');closeModal();if(S.rep.data)cargarReporte()}catch(e){a.disabled=false}};
   });
 }
 
@@ -782,13 +858,14 @@ function vCierre(){
   return `<div class="row" style="margin-top:16px"><h3 class="sp" style="margin:0">Arqueo de caja de hoy</h3>${c?'<button class="btn sm" data-act="imprimirArqueo">🖨️ Imprimir arqueo</button>':''}</div><div class="card" style="margin-top:8px">
    <table class="t" style="margin-bottom:8px"><tr><td>+ Ventas en efectivo</td><td class="r">${L(vEfe)}</td></tr><tr><td>+ Abonos de crédito en efectivo</td><td class="r">${L(aEfe)}</td></tr><tr><td>− Gastos pagados en efectivo</td><td class="r">${L(gEfe)}</td></tr><tr><td><b>Movimiento de efectivo del día</b></td><td class="r"><b>${L(efe)}</b></td></tr></table>
    ${c?`<div class="banner ${Math.abs(c.diferencia)<0.01?'':'w'}" style="margin-bottom:8px">Último arqueo a las ${new Date(c.hora).toLocaleTimeString('es-HN',{hour:'2-digit',minute:'2-digit'})}: debía haber ${L(c.esperado)}, se contó ${L(c.contado)} · ${Math.abs(c.diferencia)<0.01?'<b>cuadra</b>':(c.diferencia<0?'<b>faltan</b> ':'<b>sobran</b> ')+L(Math.abs(c.diferencia))}</div>`:''}
+   ${variasPend().length?`<div class="banner w" style="margin-bottom:8px"><b>Hay ${L(totVarias(variasPend()))} en ventas varias sin facturar.</b> Emite la factura de ventas varias antes de hacer el arqueo; si no, la caja saldría con sobrante.<div style="margin-top:8px"><button class="btn sm p" data-act="verVarias">🛒 Facturar ventas varias</button></div></div>`:''}
    ${S.canWrite?`<label>Fondo inicial de caja (con cuánto se abrió)</label><input id="cF" inputmode="decimal" value="${esc(c?c.fondo:'')}" placeholder="0.00">
    <p class="mute" style="margin:10px 0 4px">Cuenta el efectivo: cuántos billetes y monedas hay de cada uno (o escribe el total abajo).</p>
    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:6px">${DENOM.map(d=>`<label style="margin:0">L ${d}<input id="den_${d}" inputmode="numeric" value="${esc(cont[d]||'')}" placeholder="0"></label>`).join('')}</div>
    <label>Efectivo contado (L)</label><input id="cK" inputmode="decimal" value="${esc(c?c.contado:'')}" placeholder="0.00">
    <div id="cEsp" class="mute" style="margin-top:6px"></div>
    <label>Notas</label><input id="cN" value="${esc(c?c.notas:'')}" placeholder="Ej. faltante por cambio mal dado">
-   <button class="btn p full" style="margin-top:12px" data-act="guardarCierre" data-efe="${efe}" data-vefe="${vEfe}" data-aefe="${aEfe}" data-gefe="${gEfe}">${c?'Actualizar arqueo':'Guardar arqueo'}</button>`:''}</div>`;
+   ${variasPend().length?'<button class="btn full" style="margin-top:12px" disabled>Primero factura las ventas varias</button>':''}<button class="btn p full" style="margin-top:12px;${variasPend().length?'display:none':''}" data-act="guardarCierre" data-efe="${efe}" data-vefe="${vEfe}" data-aefe="${aEfe}" data-gefe="${gEfe}">${c?'Actualizar arqueo':'Guardar arqueo'}</button>`:''}</div>`;
 }
 function lineasArqueo(c){
   const ls=[];const f=(a,b,n)=>ls.push({t:'f',a,b,n:!!n});const sec=a=>ls.push({t:'s',a});
@@ -1108,6 +1185,8 @@ document.addEventListener('click',async e=>{
     case 'clienteMesa':{const m=S.mesas[S.mesaAbierta];if(!m)break;openModal(`<h2>👤 ¿De quién es la orden? · ${esc(m.nombre)}</h2><input id="nC" value="${esc(m.cliente||'')}" placeholder="Ej. Carlos, familia López, Pedidos Ya #1234" maxlength="60"><p class="mute">Sale en el cuadro de la mesa, en la comanda de cocina y en la factura.</p><div class="row" style="margin-top:14px">${m.cliente?'<button class="btn d" data-x="q">Quitar</button>':''}<span class="sp"></span><button class="btn" data-x="c">Cancelar</button><button class="btn p" data-x="o">Guardar</button></div>`,sh=>{const id=S.mesaAbierta;const guardar=v=>{closeModal();mutate('mesas',id,()=>({cliente:v})).catch(()=>{})};sh.querySelector('[data-x=c]').onclick=closeModal;sh.querySelector('[data-x=o]').onclick=()=>guardar(sh.querySelector('#nC').value.trim().slice(0,60));const q=sh.querySelector('[data-x=q]');if(q)q.onclick=()=>guardar('');const inp=sh.querySelector('#nC');inp.focus();inp.addEventListener('keydown',e=>{if(e.key==='Enter')guardar(inp.value.trim().slice(0,60))})});break}
     case 'nota':{const it=(S.mesas[S.mesaAbierta].items||[]).find(i=>i.k===k);if(!it)break;openModal(`<h2>Nota · ${esc(it.nombre)}</h2><input id="nT" value="${esc(it.nota)}" placeholder="Ej. sin cebolla, término medio"><div class="row" style="margin-top:14px"><span class="sp"></span><button class="btn" data-x="c">Cancelar</button><button class="btn p" data-x="o">Guardar</button></div>`,sh=>{sh.querySelector('[data-x=c]').onclick=closeModal;sh.querySelector('[data-x=o]').onclick=()=>{const v=sh.querySelector('#nT').value.trim();closeModal();cambiarItems(items=>{const x=items.find(i=>i.k===k);if(!x)return null;x.nota=v;return items})}});break}
     case 'cobrar':abrirCobro();break;
+    case 'aVarias':aVarias();break;
+    case 'verVarias':verVarias();break;
     case 'comandaYa':confirmarComanda(S.mesaAbierta);break;
     case 'verCred':verCredito(id);break;
     case 'nuevoUsr':editarUsuario(null);break;
@@ -1143,7 +1222,7 @@ document.addEventListener('click',async e=>{
     case 'rmodo':{S.rep.modo=b.dataset.m;if(S.rep.modo!=='custom'){[S.rep.desde,S.rep.hasta]=rango(S.rep.modo);S.rep.data=null}render();break}
     case 'rAplicar':{const d=$('#rD').value,h=$('#rH').value;if(!d||!h||d>h){toast('Revisa las fechas');break}S.rep.desde=d;S.rep.hasta=h;S.rep.data=null;limpio();break}
     case 'csv':csv();break;
-    case 'guardarCierre':{const fondo=num($('#cF').value),contado=num($('#cK').value),efe=num(b.dataset.efe);const esperado=r2(fondo+efe);const conteo={};DENOM.forEach(d=>{const n=Math.floor(num(($('#den_'+d)||{}).value));if(n>0)conteo[d]=n});
+    case 'guardarCierre':{if(variasPend().length){toast('Primero factura las ventas varias');break}const fondo=num($('#cF').value),contado=num($('#cK').value),efe=num(b.dataset.efe);const esperado=r2(fondo+efe);const conteo={};DENOM.forEach(d=>{const n=Math.floor(num(($('#den_'+d)||{}).value));if(n>0)conteo[d]=n});
       b.disabled=true;try{const c={dia:hoy(),fondo:r2(fondo),ventasEfectivo:num(b.dataset.vefe),abonosEfectivo:num(b.dataset.aefe),gastosEfectivo:num(b.dataset.gefe),movimiento:efe,esperado,contado:r2(contado),diferencia:r2(contado-esperado),conteo,notas:$('#cN').value.trim(),hora:new Date().toISOString(),por:S.uid||null,porNombre:(S.yo&&S.yo.nombre)||''};await W('cierres/'+hoy(),'set',c);S.cierreHoy=c;toast(Math.abs(c.diferencia)<0.01?'Arqueo guardado: la caja cuadra':'Arqueo guardado: '+(c.diferencia<0?'faltan ':'sobran ')+L(Math.abs(c.diferencia)));S.rd={dia:(S.rd&&S.rd.dia)||hoy()};limpio()}catch(_){b.disabled=false}break}
     case 'guardarNeg':{const g=s=>$(s).value.trim();const d1=Math.floor(num(g('#a1'))),d2=Math.floor(num(g('#a2')));
       if((g('#aC')||d1||d2)&&!(g('#aC')&&d1&&d2&&d2>=d1)){toast('Para facturar con CAI llena CAI y un rango válido');break}
@@ -1221,6 +1300,7 @@ function iniciar(){
   sub('insumos',db.collection('insumos'),s=>{S.insumos=Object.fromEntries(s.docs.map(d=>[d.id,{id:d.id,...d.data()}]))});
   sub('platos',db.collection('platos'),s=>{S.platos=Object.fromEntries(s.docs.map(d=>[d.id,{id:d.id,...d.data()}]))});
   sub('creditos',db.collection('facturas').where('creditoPendiente','==',true),s=>{S.creditos=s.docs.map(d=>({id:d.id,...d.data()}))});
+  S.varias=[];db.collection('varias').where('facturada','==',false).onSnapshot(s=>{S.varias=s.docs.map(d=>({id:d.id,...d.data()}));render()},()=>{});
   sub('mesas',db.collection('mesas'),s=>{S.mesas=Object.fromEntries(s.docs.map(d=>[d.id,{id:d.id,...d.data()}]))});
   subHoy();escucharImpresiones();vigilarComandas();
   setInterval(()=>{subHoy();if(S.tab==='mesas'&&!S.mesaAbierta)render()},60000);
