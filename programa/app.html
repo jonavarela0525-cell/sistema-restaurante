@@ -288,11 +288,21 @@ function abrirCobro(){
     ${t.exento?`<tr><td>Importe exento</td><td class="r">${L(t.exento)}</td></tr>`:''}
     ${t.gravado15?`<tr><td>Gravado 15%</td><td class="r">${L(t.gravado15)}</td></tr><tr><td>ISV 15%</td><td class="r">${L(t.isv15)}</td></tr>`:''}
     ${t.gravado18?`<tr><td>Gravado 18%</td><td class="r">${L(t.gravado18)}</td></tr><tr><td>ISV 18%</td><td class="r">${L(t.isv18)}</td></tr>`:''}
-    <tr id="filaServ" style="display:none"><td>Servicio ${pct}%</td><td class="r" id="vServ"></td></tr>
+    <tr><td>Subtotal (con ISV)</td><td class="r">${L(t.total)}</td></tr>
+    <tr id="filaProp" style="display:none"><td>Propina</td><td class="r" id="vProp"></td></tr>
+    <tr id="filaDel" style="display:none"><td>Delivery</td><td class="r" id="vDel"></td></tr>
     <tr><td><b>Total a pagar</b></td><td class="r"><b id="vTotal">${L(t.total)}</b></td></tr>
    </table>
    ${comandasOn()&&pendientesCocina(m).length?`<div class="banner w" style="margin-top:10px">Hay ${pendientesCocina(m).length} plato(s) que no se han enviado a cocina.</div><label class="check"><input type="checkbox" id="cCoc" checked> Enviar comanda a cocina al cobrar</label>`:''}
-   ${pct>0?`<label class="check"><input type="checkbox" id="cServ"> Agregar ${pct}% de servicio (propina)</label>`:''}
+   <div class="row" style="gap:10px;margin-top:6px;align-items:flex-end">
+    <div class="sp"><label>Propina (L)</label><input id="cProp" inputmode="decimal" placeholder="0.00"></div>
+    <div class="sp"><label>Delivery (L)</label><input id="cDel" inputmode="decimal" placeholder="0.00"></div>
+   </div>
+   <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px">
+    ${pct>0?`<button class="chip" data-prop="${pct}">Propina ${pct}%</button>`:''}${[5,15].filter(x=>x!==pct).map(x=>`<button class="chip" data-prop="${x}">${x}%</button>`).join('')}<button class="chip" data-prop="0">Sin propina</button>
+    ${num(n.deliveryCosto)>0?`<button class="chip" data-del="${num(n.deliveryCosto)}">Delivery ${L(num(n.deliveryCosto))}</button><button class="chip" data-del="0">Sin delivery</button>`:''}
+   </div>
+   <p class="mute" style="margin:4px 0 0">Puedes escribir cualquier monto o dejarlo en blanco. Se suman al total de la factura (sin ISV).</p>
    <label>Cliente</label><input id="cCli" placeholder="Consumidor Final" value="${esc(m.cliente||'')}">
    <label>RTN del cliente (opcional)</label><input id="cRtn" inputmode="numeric" placeholder="14 dígitos">
    <label>Método de pago</label><div class="seg" id="cMet">${['Efectivo','Tarjeta','Transferencia','Crédito'].map((x,i)=>`<button class="chip ${i===0?'on':''}" data-m="${x}">${x}</button>`).join('')}</div>
@@ -301,14 +311,17 @@ function abrirCobro(){
    <div class="row" style="margin-top:16px"><button class="btn" data-x="cancel">Cancelar</button><button class="btn p sp" id="bConf">Emitir factura</button></div>`,
   sh=>{
     let metodo='Efectivo';
-    const tot=()=>{const s=sh.querySelector('#cServ')?.checked?r2(t.total*pct/100):0;return {s,total:r2(t.total+s)}};
-    const upd=()=>{const {s,total}=tot();sh.querySelector('#filaServ').style.display=s?'':'none';sh.querySelector('#vServ').textContent=L(s);sh.querySelector('#vTotal').textContent=L(total);const rec=num(sh.querySelector('#cRec').value);sh.querySelector('#vCam').textContent=L(Math.max(0,rec-total))};
+    const tot=()=>{const p=r2(Math.max(0,num(sh.querySelector('#cProp').value))),d=r2(Math.max(0,num(sh.querySelector('#cDel').value)));return {p,d,total:r2(t.total+p+d)}};
+    sh.addEventListener('click',e=>{const c=e.target.closest('[data-prop],[data-del]');if(!c)return;e.preventDefault();
+      if(c.dataset.prop!=null){const x=num(c.dataset.prop);sh.querySelector('#cProp').value=x?r2(t.total*x/100).toFixed(2):''}
+      else{const x=num(c.dataset.del);sh.querySelector('#cDel').value=x?x.toFixed(2):''}upd()});
+    const upd=()=>{const {p,d,total}=tot();sh.querySelector('#filaProp').style.display=p?'':'none';sh.querySelector('#vProp').textContent=L(p);sh.querySelector('#filaDel').style.display=d?'':'none';sh.querySelector('#vDel').textContent=L(d);sh.querySelector('#vTotal').textContent=L(total);const rec=num(sh.querySelector('#cRec').value);sh.querySelector('#vCam').textContent=L(Math.max(0,rec-total))};
     sh.addEventListener('input',upd);sh.addEventListener('change',upd);
     sh.querySelector('#cMet').addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(!b)return;metodo=b.dataset.m;sh.querySelectorAll('#cMet .chip').forEach(c=>c.classList.toggle('on',c===b));sh.querySelector('#efe').style.display=metodo==='Efectivo'?'':'none';sh.querySelector('#cre').style.display=metodo==='Crédito'?'':'none';btnTxt();});
     const btnTxt=()=>{sh.querySelector('#bConf').textContent=metodo==='Crédito'?'Emitir factura al crédito':'Emitir factura'};
     sh.querySelector('[data-x=cancel]').onclick=closeModal;
     sh.querySelector('#bConf').onclick=async e=>{
-      const btn=e.currentTarget;const {s,total}=tot();const rec=num(sh.querySelector('#cRec').value);
+      const btn=e.currentTarget;const {p,d,total}=tot();const rec=num(sh.querySelector('#cRec').value);
       if(metodo==='Efectivo'&&rec&&rec<total){toast('El monto recibido es menor que el total');return}
       const rtn=sh.querySelector('#cRtn').value.replace(/\D/g,'');
       if(rtn&&rtn.length!==14){toast('El RTN debe tener 14 dígitos');return}
@@ -316,7 +329,7 @@ function abrirCobro(){
       if(metodo==='Crédito'&&(!cli||/^consumidor final$/i.test(cli))){toast('Para vender al crédito escribe el nombre del cliente');sh.querySelector('#cCli').focus();return}
       btn.disabled=true;btn.textContent='Emitiendo…';
       const cocCheck=sh.querySelector('#cCoc');
-      try{await emitir({enviarCocina:cocCheck?cocCheck.checked:false,cliente:cli||'Consumidor Final',rtn,metodo,plazo,servicio:s,servicioPct:s?pct:0,recibido:metodo==='Crédito'?0:metodo==='Efectivo'?(rec||total):total})}
+      try{await emitir({enviarCocina:cocCheck?cocCheck.checked:false,cliente:cli||'Consumidor Final',rtn,metodo,plazo,propina:p,delivery:d,recibido:metodo==='Crédito'?0:metodo==='Efectivo'?(rec||total):total})}
       catch(err){toast(err&&err.message?err.message:'No se pudo emitir');btn.disabled=false;btnTxt()}
     };
   });
@@ -330,9 +343,9 @@ async function emitir(o){
   const numero=conCAI?(n.prefijo||'')+String(nro).padStart(8,'0'):'INT-'+String(nro).padStart(6,'0');
   const ahora=new Date();
   const its=items.map(it=>({nombre:it.nombre,platoId:it.platoId,precio:Number(it.precio),tasa:Number(it.tasa),cant:Number(it.cant),nota:it.nota||'',receta:((S.platos[it.platoId]||{}).receta||[]).map(r=>({insumoId:r.insumoId,cantidad:Number(r.cantidad)}))}));
-  const totalPagar=r2(t.total+o.servicio);
+  const totalPagar=r2(t.total+o.propina+o.delivery);
   const f={numero,nro,fiscal:conCAI,fecha:ahora.toISOString(),dia:jornada(ahora),mesa:m.nombre,cliente:o.cliente,rtn:o.rtn,items:its,...t,
-    servicio:o.servicio,servicioPct:o.servicioPct,totalPagar,metodo:o.metodo,recibido:r2(o.recibido),cambio:r2(Math.max(0,o.recibido-totalPagar)),
+    servicio:0,servicioPct:0,propina:o.propina,delivery:o.delivery,totalPagar,metodo:o.metodo,recibido:r2(o.recibido),cambio:r2(Math.max(0,o.recibido-totalPagar)),
     cajero:S.uid||null,anulada:false,
     ...(o.metodo==='Crédito'?{creditoPendiente:true,saldo:totalPagar,plazo:o.plazo,vence:fdia(new Date(ahora.getTime()+o.plazo*86400000))}:{creditoPendiente:false,saldo:0}),
     emisor:{nombre:n.nombre||'',razon:n.razon||'',rtn:n.rtn||'',direccion:n.direccion||'',telefono:n.telefono||'',correo:n.correo||'',cai:n.cai||'',prefijo:n.prefijo||'',rangoDesde:n.rangoDesde||'',rangoHasta:n.rangoHasta||'',fechaLimite:n.fechaLimite||'',leyenda:n.leyenda||''}};
@@ -367,6 +380,8 @@ function facturaHTML(f){
     <tr><td>ISV 15%</td><td style="text-align:right">${L(f.isv15)}</td></tr>
     <tr><td>ISV 18%</td><td style="text-align:right">${L(f.isv18)}</td></tr>
     ${f.servicio?`<tr><td>Servicio ${f.servicioPct}%</td><td style="text-align:right">${L(f.servicio)}</td></tr>`:''}
+    ${f.propina?`<tr><td>Propina</td><td style="text-align:right">${L(f.propina)}</td></tr>`:''}
+    ${f.delivery?`<tr><td>Delivery</td><td style="text-align:right">${L(f.delivery)}</td></tr>`:''}
     <tr><td><b>TOTAL A PAGAR</b></td><td style="text-align:right"><b>${L(f.totalPagar)}</b></td></tr>
     ${f.metodo==='Crédito'?`<tr><td>Saldo pendiente</td><td style="text-align:right"><b>${L(f.saldo)}</b></td></tr>`:`<tr><td>${esc(f.metodo)}</td><td style="text-align:right">${L(f.recibido)}</td></tr>`}
     ${f.metodo==='Efectivo'?`<tr><td>Cambio</td><td style="text-align:right">${L(f.cambio)}</td></tr>`:''}
@@ -383,7 +398,7 @@ function facturaTexto(f){
   (f.items||[]).forEach(it=>ln.push(`${it.cant} x ${it.nombre}  ${L(it.precio*it.cant)}`));
   ln.push('------------------------------');
   ln.push('Importe exento: '+L(f.exento));ln.push('Gravado 15%: '+L(f.gravado15));ln.push('Gravado 18%: '+L(f.gravado18));ln.push('ISV 15%: '+L(f.isv15));ln.push('ISV 18%: '+L(f.isv18));
-  if(f.servicio)ln.push(`Servicio ${f.servicioPct}%: `+L(f.servicio));ln.push('TOTAL: '+L(f.totalPagar));ln.push(f.metodo==='Crédito'?'Saldo pendiente: '+L(f.saldo):f.metodo+': '+L(f.recibido));if(f.metodo==='Efectivo')ln.push('Cambio: '+L(f.cambio));
+  if(f.servicio)ln.push(`Servicio ${f.servicioPct}%: `+L(f.servicio));if(f.propina)ln.push('Propina: '+L(f.propina));if(f.delivery)ln.push('Delivery: '+L(f.delivery));ln.push('TOTAL: '+L(f.totalPagar));ln.push(f.metodo==='Crédito'?'Saldo pendiente: '+L(f.saldo):f.metodo+': '+L(f.recibido));if(f.metodo==='Efectivo')ln.push('Cambio: '+L(f.cambio));
   if(f.fiscal){ln.push('------------------------------');ln.push(`Rango autorizado: ${e.prefijo}${String(e.rangoDesde).padStart(8,'0')} al ${e.prefijo}${String(e.rangoHasta).padStart(8,'0')}`);ln.push('Fecha límite de emisión: '+(e.fechaLimite||'—'))}
   return ln.join('\n');
 }
@@ -417,7 +432,7 @@ function facturaCompacta(f){
    ${f.metodo==='Crédito'?`<br><b>CRÉDITO ${esc(f.plazo)} días · vence ${esc(fechaCorta(f.vence))}</b>`:''}<hr>
    <table>${(f.items||[]).map(it=>`<tr><td>${it.cant}x ${esc(it.nombre)}${Number(it.tasa)===18?'*':Number(it.tasa)===0?'(E)':''}${it.nota?` <span style="font-weight:400">(${esc(it.nota)})</span>`:''}</td><td class="r">${n2(it.precio*it.cant)}</td></tr>`).join('')}</table><hr>
    ${totales}
-   <table>${f.servicio?fila('Servicio '+f.servicioPct+'%',n2(f.servicio)):''}${fila('TOTAL L',n2(f.totalPagar),true)}
+   <table>${f.servicio?fila('Servicio '+f.servicioPct+'%',n2(f.servicio)):''}${f.propina?fila('Propina',n2(f.propina)):''}${f.delivery?fila('Delivery',n2(f.delivery)):''}${fila('TOTAL L',n2(f.totalPagar),true)}
    ${f.metodo==='Crédito'?fila('Saldo pendiente',n2(f.saldo)):`<tr><td colspan="2">${esc(f.metodo)} ${n2(f.recibido)}${f.metodo==='Efectivo'&&f.cambio?' · Cambio '+n2(f.cambio):''}</td></tr>`}</table>
    ${f.metodo==='Crédito'?'<div style="margin-top:10px">Firma: ____________________</div>':''}
    ${fiscal?`<hr><div style="font-size:10px">Rango: ${esc(e.prefijo)}${esc(String(e.rangoDesde).padStart(8,'0'))} al ${esc(e.prefijo)}${esc(String(e.rangoHasta).padStart(8,'0'))}<br>Fecha límite emisión: ${esc(e.fechaLimite||'—')} · Original: cliente / Copia: emisor</div>`:''}
@@ -750,7 +765,7 @@ function vRepPeriodo(){
    <tr><td>Gravado 15%</td><td class="r">${L(sum('gravado15'))}</td></tr><tr><td>ISV 15%</td><td class="r">${L(sum('isv15'))}</td></tr>
    <tr><td>Gravado 18%</td><td class="r">${L(sum('gravado18'))}</td></tr><tr><td>ISV 18%</td><td class="r">${L(sum('isv18'))}</td></tr>
    <tr><td><b>Total ISV</b></td><td class="r"><b>${L(sum('isv15')+sum('isv18'))}</b></td></tr>
-   <tr><td>Servicio / propinas</td><td class="r">${L(sum('servicio'))}</td></tr></table></div>
+   <tr><td>Propinas</td><td class="r">${L(sum('servicio')+sum('propina'))}</td></tr><tr><td>Cobrado por delivery</td><td class="r">${L(sum('delivery'))}</td></tr></table></div>
   <h3>Por método de pago</h3><div class="card"><table class="t">${Object.keys(met).length?Object.entries(met).map(([k,v])=>`<tr><td>${esc(k)}</td><td class="r">${L(v)}</td></tr>`).join(''):'<tr><td class="mute">Sin ventas</td></tr>'}</table></div>
   ${diasA.length>1?`<h3>Ventas por día</h3><div class="card">${diasA.map(([d,v])=>`<div class="row" style="margin:6px 0"><span class="mute" style="width:84px">${d.slice(5)}</span><div class="sp"><div class="bar" style="width:${(v/maxD*100).toFixed(1)}%"></div></div><span style="width:100px" class="r">${L(v)}</span></div>`).join('')}</div>`:''}
   <h3>Platos más vendidos</h3><div class="card">${topA.length?topA.map(([k,v])=>`<div style="margin:8px 0"><div class="row"><span class="sp">${esc(k)} <span class="mute">× ${fmtQ(v.c)}</span></span><b>${L(v.m)}</b></div><div class="bar" style="width:${(v.m/maxT*100).toFixed(1)}%;opacity:.75;margin-top:4px"></div></div>`).join(''):'<p class="mute">Sin ventas en este periodo.</p>'}</div>
@@ -802,7 +817,7 @@ async function cargarDia(d){
 function costoItem(it){return (it.receta||[]).reduce((a,r)=>{const i=S.insumos[r.insumoId];return a+(i?Number(i.costo||0)*Number(r.cantidad||0):0)},0)*Number(it.cant||0)}
 function datosDia(){
   const D=S.rd;const fs=(D.f||[]),vs=fs.filter(f=>!f.anulada),an=fs.filter(f=>f.anulada);
-  const venta=r2(vs.reduce((a,f)=>a+Number(f.totalPagar||0),0)),isv=r2(vs.reduce((a,f)=>a+Number(f.isv15||0)+Number(f.isv18||0),0)),serv=r2(vs.reduce((a,f)=>a+Number(f.servicio||0),0));
+  const venta=r2(vs.reduce((a,f)=>a+Number(f.totalPagar||0),0)),isv=r2(vs.reduce((a,f)=>a+Number(f.isv15||0)+Number(f.isv18||0),0)),serv=r2(vs.reduce((a,f)=>a+Number(f.servicio||0)+Number(f.propina||0),0)),deliv=r2(vs.reduce((a,f)=>a+Number(f.delivery||0),0));
   const costo=r2(vs.reduce((a,f)=>a+(f.items||[]).reduce((x,it)=>x+costoItem(it),0),0));
   const sinReceta=new Set();vs.forEach(f=>(f.items||[]).forEach(it=>{if(!(it.receta||[]).length)sinReceta.add(it.nombre)}));
   const pagos={Efectivo:0,Tarjeta:0,Transferencia:0,'Crédito':0};vs.forEach(f=>{pagos[f.metodo]=r2((pagos[f.metodo]||0)+Number(f.totalPagar||0))});
@@ -811,7 +826,7 @@ function datosDia(){
   const prod={};vs.forEach(f=>(f.items||[]).forEach(it=>{const k=it.nombre;const p=prod[k]=prod[k]||{nom:k,c:0,m:0,g:0};const neto=Number(it.precio)*Number(it.cant)/(1+(Number(it.tasa)||0)/100);p.c+=Number(it.cant);p.m+=Number(it.precio)*Number(it.cant);p.g+=neto-costoItem(it)}));
   const caj={};vs.forEach(f=>{const k=(f.cajero&&S.names[f.cajero])||'—';const c=caj[k]=caj[k]||{n:0,m:0};c.n++;c.m+=Number(f.totalPagar||0)});
   const ventaNeta=r2(venta-isv-serv);
-  return {d:D.dia,n:vs.length,venta,isv,serv,ventaNeta,costo,gan:r2(ventaNeta-costo),gTot,util:r2(ventaNeta-costo-gTot),pagos,abP,abTot,gs,gCat,
+  return {d:D.dia,n:vs.length,venta,isv,serv,deliv,ventaNeta,costo,gan:r2(ventaNeta-costo),gTot,util:r2(ventaNeta-costo-gTot),pagos,abP,abTot,gs,gCat,
     prod:Object.values(prod).sort((a,b)=>b.m-a.m),caj,an,c:D.c,sinReceta:[...sinReceta]};
 }
 function fechaLarga(d){return new Date(d+'T12:00').toLocaleDateString('es-HN',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}
@@ -826,7 +841,7 @@ function vRepDia(){
   const c=R.c;
   h+=`<div class="kpis"><div class="kpi"><span>Ventas del día</span><b>${L(R.venta)}</b></div><div class="kpi"><span>Costo de lo vendido</span><b>${L(R.costo)}</b></div><div class="kpi"><span>Gastos</span><b>${L(R.gTot)}</b></div><div class="kpi"><span>Utilidad del día</span><b style="color:${R.util<0?'var(--bad)':'var(--ok)'}">${L(R.util)}</b></div><div class="kpi"><span>Facturas · promedio</span><b>${R.n} · ${L(R.n?R.venta/R.n:0)}</b></div><div class="kpi"><span>Ganancia bruta</span><b>${L(R.gan)}</b></div></div>
   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr));margin-top:12px">
-   <div class="card"><h3 style="margin-top:0">Resumen</h3>${tabla([['Ventas (total cobrado)',L(R.venta),1],['− ISV cobrado',L(R.isv)],['− Servicio / propinas',L(R.serv)],['Ventas netas',L(R.ventaNeta),1],['− Costo de lo vendido',L(R.costo)],['Ganancia bruta',L(R.gan),1],['− Gastos del día',L(R.gTot)],['Utilidad del día',L(R.util),1]])}
+   <div class="card"><h3 style="margin-top:0">Resumen</h3>${tabla([['Ventas (total cobrado)',L(R.venta),1],['− ISV cobrado',L(R.isv)],['− Propinas (del personal)',L(R.serv)],...(R.deliv?[['Incluye delivery',L(R.deliv)]]:[]),['Ventas netas',L(R.ventaNeta),1],['− Costo de lo vendido',L(R.costo)],['Ganancia bruta',L(R.gan),1],['− Gastos del día',L(R.gTot)],['Utilidad del día',L(R.util),1]])}
     ${R.sinReceta.length?`<p class="mute">El costo solo cuenta platos con receta. Sin receta: ${esc(R.sinReceta.slice(0,6).join(', '))}${R.sinReceta.length>6?'…':''}</p>`:''}</div>
    <div class="card"><h3 style="margin-top:0">Ventas por forma de pago</h3>${tabla(Object.entries(R.pagos).map(([k,v])=>[esc(k==='Crédito'?'Crédito (por cobrar)':k),L(v)]))}
     <h3>Abonos a créditos recibidos</h3>${tabla(Object.entries(R.abP).map(([k,v])=>[esc(k),L(v)]).concat([['Total abonos',L(R.abTot),1]]))}</div>
@@ -842,7 +857,7 @@ function vRepDia(){
 function lineasFicha(R){
   const n=S.negocio||{};const ls=[];const f=(a,b,neg)=>ls.push({t:'f',a,b,n:!!neg});const sec=a=>ls.push({t:'s',a});
   ls.push({t:'t',a:n.nombre||'Restaurante'});ls.push({t:'c',a:'REPORTE DEL DÍA '+fechaCorta(R.d)});ls.push({t:'c',a:'Jornada '+horarioDe(R.d)});ls.push({t:'c',a:'Impreso '+new Date().toLocaleString('es-HN')});
-  sec('RESUMEN');f('Facturas',String(R.n));f('Ventas (total cobrado)',L(R.venta),1);f('ISV cobrado',L(R.isv));if(R.serv)f('Servicio / propinas',L(R.serv));f('Ventas netas',L(R.ventaNeta));f('Costo de lo vendido',L(R.costo));f('Ganancia bruta',L(R.gan));f('Gastos',L(R.gTot));f('UTILIDAD DEL DÍA',L(R.util),1);
+  sec('RESUMEN');f('Facturas',String(R.n));f('Ventas (total cobrado)',L(R.venta),1);f('ISV cobrado',L(R.isv));if(R.serv)f('Propinas',L(R.serv));if(R.deliv)f('Delivery cobrado',L(R.deliv));f('Ventas netas',L(R.ventaNeta));f('Costo de lo vendido',L(R.costo));f('Ganancia bruta',L(R.gan));f('Gastos',L(R.gTot));f('UTILIDAD DEL DÍA',L(R.util),1);
   sec('FORMAS DE PAGO');Object.entries(R.pagos).forEach(([k,v])=>f(k,L(v)));
   sec('ABONOS RECIBIDOS');Object.entries(R.abP).forEach(([k,v])=>f(k,L(v)));f('Total abonos',L(R.abTot),1);
   sec('GASTOS');R.gs.forEach(g=>f(g.desc+' ('+g.pago+')',L(g.monto)));f('Total gastos',L(R.gTot),1);
@@ -912,7 +927,7 @@ async function fichaPDF(R){
   const sec=t=>{need(40);y+=8;pdf.texto(t,M,y,13,'F2',OSC);y+=6;pdf.rect(M,y,W-2*M,0.8,'#e2d6c8');y+=14};
   const fila=(a,b,bold)=>{need(16);pdf.texto(partirTxt(a,bold?'F2':'F1',10,W-2*M-110,1)[0],M,y,10,bold?'F2':'F1');pdf.texto(b,W-M,y,10,bold?'F2':'F1',null,'r');y+=15};
   head();
-  sec('Resumen');fila('Facturas',String(R.n));fila('Ventas (total cobrado)',L(R.venta),true);fila('ISV cobrado',L(R.isv));fila('Servicio / propinas',L(R.serv));fila('Ventas netas',L(R.ventaNeta));fila('Costo de lo vendido',L(R.costo));fila('Ganancia bruta',L(R.gan));fila('Gastos del día',L(R.gTot));fila('Utilidad del día',L(R.util),true);
+  sec('Resumen');fila('Facturas',String(R.n));fila('Ventas (total cobrado)',L(R.venta),true);fila('ISV cobrado',L(R.isv));fila('Propinas',L(R.serv));if(R.deliv)fila('Delivery cobrado',L(R.deliv));fila('Ventas netas',L(R.ventaNeta));fila('Costo de lo vendido',L(R.costo));fila('Ganancia bruta',L(R.gan));fila('Gastos del día',L(R.gTot));fila('Utilidad del día',L(R.util),true);
   if(R.sinReceta.length){need(14);pdf.texto(partirTxt('El costo solo incluye platos con receta.','F1',8,W-2*M,1)[0],M,y,8,'F1',MUT);y+=12}
   sec('Ventas por forma de pago');Object.entries(R.pagos).forEach(([k,v])=>fila(k==='Crédito'?'Crédito (por cobrar)':k,L(v)));
   sec('Abonos a créditos recibidos');Object.entries(R.abP).forEach(([k,v])=>fila(k,L(v)));fila('Total abonos',L(R.abTot),true);
@@ -926,7 +941,7 @@ async function fichaPDF(R){
   return pdf.generar();
 }
 function csv(){
-  const cols=['numero','fecha','mesa','cliente','rtn','exento','gravado15','isv15','gravado18','isv18','servicio','totalPagar','metodo','saldo','vence','anulada'];
+  const cols=['numero','fecha','mesa','cliente','rtn','exento','gravado15','isv15','gravado18','isv18','servicio','propina','delivery','totalPagar','metodo','saldo','vence','anulada'];
   const q=v=>{const s=String(v??'');return /[",\n;]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};
   const rows=[cols.join(',')].concat([...S.rep.data].sort((a,b)=>String(a.fecha).localeCompare(String(b.fecha))).map(f=>cols.map(c=>q(c==='fecha'?new Date(f.fecha).toLocaleString('es-HN'):c==='anulada'?(f.anulada?'Sí':'No'):f[c])).join(',')));
   descargar(`facturas_${S.rep.desde}_${S.rep.hasta}.csv`,'﻿'+rows.join('\n'));
@@ -950,7 +965,8 @@ function vAjustes(){
    <label>Prefijo de numeración (establecimiento-punto-tipo)</label><input id="aP" value="${esc(n.prefijo||'000-001-01-')}" ${dis}>
    <div class="row"><div class="sp"><label>Rango desde</label><input id="a1" inputmode="numeric" value="${esc(n.rangoDesde)}" ${dis}></div><div class="sp"><label>Rango hasta</label><input id="a2" inputmode="numeric" value="${esc(n.rangoHasta)}" ${dis}></div></div>
    <label>Fecha límite de emisión</label><input id="aL" type="date" value="${esc(n.fechaLimite)}" ${dis}>
-   <label>% de servicio sugerido (0 para ocultar)</label><input id="aS" inputmode="decimal" value="${esc(n.servicioPct??10)}" ${dis}>
+   <label>% de propina sugerida (botón rápido al cobrar; 0 para ocultar)</label><input id="aS" inputmode="decimal" value="${esc(n.servicioPct??10)}" ${dis}>
+   <label>Costo de delivery sugerido (L, botón rápido al cobrar; 0 para ocultar)</label><input id="aDv" inputmode="decimal" value="${esc(n.deliveryCosto||'')}" placeholder="0.00" ${dis}>
    <label>Plazo de crédito por defecto (días)</label><input id="aK" inputmode="numeric" value="${esc(n.plazoCredito??30)}" ${dis}>
    <label class="check"><input type="checkbox" id="aAI" ${n.autoImprimir!==false?'checked':''} ${dis}> Imprimir la factura automáticamente al cobrar</label>
    <label class="check"><input type="checkbox" id="aCo" ${n.comandas!==false?'checked':''} ${dis}> Usar comandas para cocina</label>
@@ -1132,7 +1148,7 @@ document.addEventListener('click',async e=>{
     case 'guardarNeg':{const g=s=>$(s).value.trim();const d1=Math.floor(num(g('#a1'))),d2=Math.floor(num(g('#a2')));
       if((g('#aC')||d1||d2)&&!(g('#aC')&&d1&&d2&&d2>=d1)){toast('Para facturar con CAI llena CAI y un rango válido');break}
       const rtn=g('#aT').replace(/\D/g,'');if(rtn&&rtn.length!==14){toast('El RTN debe tener 14 dígitos');break}
-      const data={nombre:g('#aN'),razon:g('#aR'),rtn,direccion:g('#aD'),telefono:g('#aF'),correo:g('#aE'),cai:g('#aC').toUpperCase(),prefijo:g('#aP'),rangoDesde:d1||'',rangoHasta:d2||'',fechaLimite:g('#aL'),servicioPct:num(g('#aS')),autoImprimir:$('#aAI').checked,comandas:$('#aCo').checked,comandaModo:$('#aCm').value,comandaSegundos:Math.max(0,Math.min(300,Math.floor(num(g('#aCs'))))),plazoCredito:Math.max(0,Math.floor(num(g('#aK')))),leyenda:g('#aY')};
+      const data={nombre:g('#aN'),razon:g('#aR'),rtn,direccion:g('#aD'),telefono:g('#aF'),correo:g('#aE'),cai:g('#aC').toUpperCase(),prefijo:g('#aP'),rangoDesde:d1||'',rangoHasta:d2||'',fechaLimite:g('#aL'),servicioPct:num(g('#aS')),deliveryCosto:r2(num(g('#aDv'))),autoImprimir:$('#aAI').checked,comandas:$('#aCo').checked,comandaModo:$('#aCm').value,comandaSegundos:Math.max(0,Math.min(300,Math.floor(num(g('#aCs'))))),plazoCredito:Math.max(0,Math.floor(num(g('#aK')))),leyenda:g('#aY')};
       b.disabled=true;try{await W('config/negocio','set',data);toast('Datos guardados');limpio()}catch(_){b.disabled=false}break}
     case 'addMesa':{const v=$('#nuevaMesa').value.trim();if(!v){toast('Escribe un nombre');break}const max=Math.max(0,...Object.values(S.mesas).map(m=>Number(m.orden)||0).filter(x=>x<99));try{await W('mesas/'+nid(),'set',{nombre:v,orden:max+1,items:[],abiertaEn:null});limpio()}catch(_){}break}
     case 'delMesa':{const m=S.mesas[id];if((m.items||[]).length){toast('La mesa tiene una orden abierta');break}if(!twoTap(b))break;try{await W('mesas/'+id,'delete')}catch(_){}break}

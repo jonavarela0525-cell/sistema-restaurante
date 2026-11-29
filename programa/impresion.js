@@ -157,6 +157,8 @@ function factura(f, o) {
     if (f.gravado18) t.dos('Gravado 18%', n2(f.gravado18)).dos('ISV 18%', n2(f.isv18));
   }
   if (f.servicio) t.dos('Servicio ' + f.servicioPct + '%', n2(f.servicio));
+  if (f.propina) t.dos('Propina', n2(f.propina));
+  if (f.delivery) t.dos('Delivery', n2(f.delivery));
   t.negrita(1).tam(1, 2).dos('TOTAL L', n2(f.totalPagar)).tam(1, 1).negrita(0);
   if (f.metodo === 'Crédito') t.dos('Saldo pendiente', n2(f.saldo));
   else t.ln(`${f.metodo} ${n2(f.recibido)}${f.metodo === 'Efectivo' && f.cambio ? ' - Cambio ' + n2(f.cambio) : ''}`);

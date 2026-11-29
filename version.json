@@ -1,21 +1,21 @@
 {
- "version": "2.7.0",
- "publicado": "2026-11-22T22:45:19",
+ "version": "2.8.0",
+ "publicado": "2026-11-28T22:03:57",
  "archivos": [
   {
    "nombre": "server.js",
-   "sha256": "b994fb1a057a1a236d306193b6b98446cde99af36e8226140e30e404d2155679",
+   "sha256": "e41d97c2cbb8a4a0547c5542fd26a33f9fae383ecfc9614de94e67031ceb6a4f",
    "bytes": 60396
   },
   {
    "nombre": "app.html",
-   "sha256": "12ae3602dc5cc6379455068e3ec3b6d262bcb38c8d2600f04ceea5afe235199a",
-   "bytes": 148152
+   "sha256": "6783e5adff6a14e5076226343276b0625d55b270cace9489f4c43416689a10eb",
+   "bytes": 150602
   },
   {
    "nombre": "impresion.js",
-   "sha256": "7f23e1be7701c5e31d30b79671abb08061dad9950827905a4a3d521c8175d661",
-   "bytes": 13803
+   "sha256": "a8b4315f56e63a31e78744949e6f20b61f900028fcd1eb5fed5e25f28f690bdd",
+   "bytes": 13906
   },
   {
    "nombre": "imprimir.ps1",
