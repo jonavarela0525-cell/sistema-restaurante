@@ -250,7 +250,7 @@ dialog::backdrop{background:#0009}
  </section>
 
  <section class="view" id="v-reportes">
-  <div class="bar"><h2 style="flex:1 1 auto;margin:0">Reporte diario</h2><input type="date" id="rpDia" style="flex:0 1 180px"><select id="rpEq" style="flex:0 1 200px"></select><button class="ghost" id="rpPrint" style="flex:0 1 auto">Imprimir</button><button class="pri" id="rpPdf" style="flex:0 1 auto">Descargar PDF</button></div>
+  <div class="bar"><div style="flex:1 1 auto"><h2 style="margin:0">Reporte diario</h2><p class="note" id="rpJor" style="margin:2px 0 0"></p></div><input type="date" id="rpDia" style="flex:0 1 180px"><select id="rpEq" style="flex:0 1 200px"></select><button class="ghost" id="rpPrint" style="flex:0 1 auto">Imprimir</button><button class="pri" id="rpPdf" style="flex:0 1 auto">Descargar PDF</button></div>
   <div class="kpis" id="rpKpi"></div><div id="rpBody"></div>
  </section>
 
@@ -282,7 +282,11 @@ const RC_CSS='.rcpt{background:#fff;color:#111;font:13px/1.35 Consolas,monospace
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const L=n=>'L '+(+n||0).toLocaleString('es-HN',{minimumFractionDigits:2,maximumFractionDigits:2});
-const dia=d=>{const x=new Date(d);return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0')};
+const diaCal=d=>{const x=new Date(d);return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0')};
+// jornada (igual que la Casa de la Birria): domingo a jueves cierra a la 1:00 a. m.; viernes y sábado a las 3:00 a. m.
+const corteDe=f=>(f.getDay()===5||f.getDay()===6)?3:1;
+const dia=d=>{const x=new Date(d),ref=new Date(x.getFullYear(),x.getMonth(),x.getDate()-1);return diaCal(x.getHours()<corteDe(ref)?ref:x)};
+const jornadaTxt=j=>{const f=new Date(j+'T12:00');return 'Jornada del '+f.toLocaleDateString('es-HN',{weekday:'long',day:'numeric',month:'long'})+' · cierra a las '+corteDe(f)+':00 a. m.'};
 const rid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const TAB=rid();
 let db=null,admin=false;
@@ -998,7 +1002,7 @@ function cuentaCaja(){
 function contado(){return DENOM.reduce((s,d)=>s+d*(+($('#aq_'+String(d).replace('.','_'))?.value||0)),0)}
 function renderCaja(cargarArq){
  if(!$('#cjG'))return;
- $('#cjFecha').textContent=new Date().toLocaleDateString('es-HN',{weekday:'long',day:'numeric',month:'long'})+' · Caja: '+(cajaEq||'este equipo');
+ $('#cjFecha').textContent=jornadaTxt(cajaDia||dia(Date.now()))+' · Caja: '+(cajaEq||'este equipo');
  $('#cjG').innerHTML=GD.length?GD.map(g=>`<tr class="${g.anulado?'anul':''}"><td data-l="Hora">${new Date(g.ts).toLocaleTimeString('es-HN',{hour:'2-digit',minute:'2-digit'})}</td><td data-l="Gasto"><b>${esc(g.desc)}</b><br><small class="note">${esc(g.cat)} · ${esc(g.por)}${g.equipo&&g.equipo!==cajaEq?' · '+esc(g.equipo):''}</small></td><td data-l="Pago">${esc(g.pago)}</td><td class="r" data-l="Monto">${L(g.monto)}</td><td class="acts">${!g.anulado?`<button class="dng adm" data-g="${esc(g.id)}">Anular</button>`:''}</td></tr>`).join(''):'<tr><td colspan="5" class="empty">Sin gastos registrados hoy.</td></tr>';
  if(cargarArq&&ARQ&&document.activeElement?.closest?.('#arq')==null){$('#aqFondo').value=ARQ.fondo||'';DENOM.forEach(d=>{const el=$('#aq_'+String(d).replace('.','_'));if(el)el.value=(ARQ.conteo||{})[String(d)]||''});$('#aqNota').value=ARQ.nota||''}
  const c=cuentaCaja(),k=contado(),dif=+(k-c.esperado).toFixed(2);
@@ -1043,6 +1047,7 @@ function renderRep(){
  const eqs=[...new Set(RV.map(v=>v.equipo).concat(RG.map(g=>g.equipo)).filter(Boolean))],cur=$('#rpEq').value;
  $('#rpEq').innerHTML='<option value="">Todas las cajas</option>'+eqs.map(e=>`<option ${e===cur?'selected':''}>${esc(e)}</option>`).join('');
  const R=datosRep(),t=(rows,cols)=>rows.length?`<table class="stack" style="margin-bottom:6px"><tbody>${rows.map(r=>`<tr>${r.map((c,i)=>`<td class="${i?'r':''}" data-l="${esc(cols[i]||'')}">${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`:'<p class="note">Nada.</p>';
+ $('#rpJor').textContent=jornadaTxt($('#rpDia').value||dia(Date.now()));
  $('#rpKpi').innerHTML=`<div class="kpi main"><span>Ventas del día</span><b>${L(R.venta)}</b></div><div class="kpi"><span>Costo de lo vendido</span><b>${L(R.costo)}</b></div><div class="kpi"><span>Ganancia bruta</span><b>${L(R.gan)}</b></div><div class="kpi"><span>Gastos</span><b>${L(R.gTot)}</b></div><div class="kpi"><span>Utilidad del día</span><b style="color:${R.util<0?'var(--warn)':'var(--ok)'}">${L(R.util)}</b></div><div class="kpi"><span>Facturas · promedio</span><b>${R.n} · ${L(R.n?R.venta/R.n:0)}</b></div>`;
  $('#rpBody').innerHTML=`<div class="cols" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">
  <div class="card"><h3 class="rh">Ventas por forma de pago</h3>${t(Object.entries(R.pagos).map(([k,v])=>[esc(k),L(v)]),['Pago','Total'])}<p class="note">ISV cobrado: ${L(R.isv)}</p>
@@ -1056,7 +1061,7 @@ function renderRep(){
 }
 $('#rpDia').onchange=subRep;$('#rpEq').onchange=renderRep;
 $('#rpPrint').onclick=()=>{const R=datosRep(),r=(a,b)=>`<div class="rw"><span>${a}</span><span>${b}</span></div>`;
- const LS=[{t:'t',a:AJ.nombre||'Vikingos Licor Store'},{t:'c',a:'REPORTE DEL DÍA '+fmtD(R.d)},{t:'c',a:R.eq||'Todas las cajas'},{t:'s',a:'Ventas'},{t:'f',a:'Facturas',b:String(R.n)},{t:'f',a:'Total vendido',b:L(R.venta),n:1},...Object.entries(R.pagos).map(([k,v])=>({t:'f',a:'  '+k,b:L(v)})),{t:'f',a:'ISV cobrado',b:L(R.isv)},{t:'f',a:'Abonos recibidos',b:L(R.abTot)},{t:'s',a:'Resultado'},{t:'f',a:'Costo de lo vendido',b:L(R.costo)},{t:'f',a:'Ganancia bruta',b:L(R.gan)},{t:'f',a:'Gastos',b:L(R.gTot)},{t:'f',a:'Utilidad del día',b:L(R.util),n:1},...(R.gs.length?[{t:'s',a:'Gastos'},...R.gs.map(g=>({t:'f',a:g.desc,b:L(g.monto)}))]:[]),{t:'s',a:'Arqueo'},...(R.arq.length?R.arq.map(a=>({t:'f',a:a.equipo+' ('+a.por+')',b:Math.abs(a.diferencia)<0.01?'Cuadra':(a.diferencia<0?'Falta ':'Sobra ')+L(Math.abs(a.diferencia))})):[{t:'p',a:'No se guardó arqueo'}]),...(R.an.length?[{t:'f',a:'Facturas anuladas',b:String(R.an.length)}]:[]),{t:'s',a:'Productos vendidos'},...R.prod.map(p=>({t:'f',a:p.c+' '+p.nom,b:L(p.m)})),{t:'c',a:'Impreso '+new Date().toLocaleString('es-HN')}];
+ const LS=[{t:'t',a:AJ.nombre||'Vikingos Licor Store'},{t:'c',a:'REPORTE DEL DÍA '+fmtD(R.d)},{t:'c',a:'(jornada hasta las '+corteDe(new Date(R.d+'T12:00'))+':00 a. m.)'},{t:'c',a:R.eq||'Todas las cajas'},{t:'s',a:'Ventas'},{t:'f',a:'Facturas',b:String(R.n)},{t:'f',a:'Total vendido',b:L(R.venta),n:1},...Object.entries(R.pagos).map(([k,v])=>({t:'f',a:'  '+k,b:L(v)})),{t:'f',a:'ISV cobrado',b:L(R.isv)},{t:'f',a:'Abonos recibidos',b:L(R.abTot)},{t:'s',a:'Resultado'},{t:'f',a:'Costo de lo vendido',b:L(R.costo)},{t:'f',a:'Ganancia bruta',b:L(R.gan)},{t:'f',a:'Gastos',b:L(R.gTot)},{t:'f',a:'Utilidad del día',b:L(R.util),n:1},...(R.gs.length?[{t:'s',a:'Gastos'},...R.gs.map(g=>({t:'f',a:g.desc,b:L(g.monto)}))]:[]),{t:'s',a:'Arqueo'},...(R.arq.length?R.arq.map(a=>({t:'f',a:a.equipo+' ('+a.por+')',b:Math.abs(a.diferencia)<0.01?'Cuadra':(a.diferencia<0?'Falta ':'Sobra ')+L(Math.abs(a.diferencia))})):[{t:'p',a:'No se guardó arqueo'}]),...(R.an.length?[{t:'f',a:'Facturas anuladas',b:String(R.an.length)}]:[]),{t:'s',a:'Productos vendidos'},...R.prod.map(p=>({t:'f',a:p.c+' '+p.nom,b:L(p.m)})),{t:'c',a:'Impreso '+new Date().toLocaleString('es-HN')}];
  imprimirTicket(LS,`<div class="rcpt"><div class="c"><b>${esc(AJ.nombre||'Vikingos Licor Store')}</b><br>REPORTE DEL DÍA ${esc(fmtD(R.d))}</div><div class="c">${esc(R.eq||'Todas las cajas')}</div><hr>${r('Facturas',R.n)}${r('<b>Ventas</b>','<b>'+L(R.venta)+'</b>')}${Object.entries(R.pagos).map(([k,v])=>r('&nbsp; '+esc(k),L(v))).join('')}${r('ISV cobrado',L(R.isv))}${r('Abonos recibidos',L(R.abTot))}<hr>${r('Costo vendido',L(R.costo))}${r('Ganancia bruta',L(R.gan))}${r('Gastos',L(R.gTot))}${r('<b>Utilidad</b>','<b>'+L(R.util)+'</b>')}<hr>${R.arq.map(a=>r('Arqueo '+esc(a.equipo),Math.abs(a.diferencia)<0.01?'Cuadra':(a.diferencia<0?'-':'+')+L(Math.abs(a.diferencia)))).join('')}${R.an.length?r('Anuladas',R.an.length):''}<hr>${R.prod.slice(0,15).map(p=>r(p.c+' '+esc(p.nom).slice(0,22),L(p.m))).join('')}<div class="c" style="margin-top:6px">Impreso ${new Date().toLocaleString('es-HN')}</div></div>`,'Reporte')};
 $('#rpPdf').onclick=async()=>{const R=datosRep();try{save('Reporte-'+R.d+(R.eq?'-'+R.eq.replace(/[^\w]+/g,'_'):'')+'.pdf',await reportePDF(R));toast('Reporte guardado en Descargas')}catch(e){toast('No se pudo crear el PDF: '+e.message)}};
 async function reportePDF(R){

@@ -1,11 +1,11 @@
 {
- "version": "1.7.1",
- "publicado": "2026-11-23T22:30:02",
+ "version": "1.8.0",
+ "publicado": "2026-11-30T10:37:13",
  "archivos": [
   {
    "nombre": "server.js",
-   "sha256": "394c2d4afc1e896049001d607b95df56ef74cfee4be42cd64a559ec3896b409b",
-   "bytes": 50327
+   "sha256": "4b261e49502ff108634d5f819516a2d023eca5952de8933f959035dbd0fb5e99",
+   "bytes": 51506
   },
   {
    "nombre": "logo_ticket.js",
@@ -24,8 +24,8 @@
   },
   {
    "nombre": "app.html",
-   "sha256": "62848f153d4d6f1fff2d63b969e83839ac1316b88c3b1667ea6ed5d3b1672f54",
-   "bytes": 233104
+   "sha256": "265ee58615913c705c10c9fdb5fbf86f07bbb2039a9e9d7a516c78e4d4125119",
+   "bytes": 233791
   },
   {
    "nombre": "lanzador.js",
@@ -73,5 +73,5 @@
    "bytes": 44609
   }
  ],
- "cambios": "Botón \"P. compra\" para facturar al mismo precio que compra Vikingos (ej. Casa de la Birria)."
+ "cambios": "Jornadas como en la Casa de la Birria: domingo a jueves cierra a la 1 a. m., viernes y sábado a las 3 a. m."
 }

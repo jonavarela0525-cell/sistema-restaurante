@@ -14,7 +14,7 @@ const crypto = require('crypto');
 process.removeAllListeners('warning');
 const { DatabaseSync } = require('node:sqlite');
 
-const VERSION = '1.7.1';
+const VERSION = '1.8.0';
 const REPO_ACTUALIZACIONES = 'jonavarela0525-cell/sistema-restaurante';
 const CARPETA_ACTUALIZACIONES = 'vikingos/';
 const BASE = __dirname;
@@ -116,6 +116,12 @@ function deepMerge(a, b) {
   return out;
 }
 function diaLocal(ts) { const d = new Date(ts); const z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`; }
+// jornada: domingo a jueves cierra a la 1:00 a. m.; viernes y sábado a las 3:00 a. m. (igual que la Casa de la Birria)
+function jornada(ts) {
+  const d = new Date(ts), ref = new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1);
+  const corte = (ref.getDay() === 5 || ref.getDay() === 6) ? 3 : 1;
+  return diaLocal(d.getHours() < corte ? ref : d);
+}
 function stamp() { const d = new Date(); const z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}`; }
 
 /* ------------- registro de cambios (para sincronizar) -------------
@@ -214,7 +220,7 @@ function checkWrite(u, op, p, data, existe) {
       NO(); break;
     case 'arqueos':
       // cajeros: guardar el arqueo del día de hoy
-      if (op === 'set' && isObj(data) && data.dia === diaLocal(Date.now()) && p.split('/')[1].startsWith(data.dia + '_')) return;
+      if (op === 'set' && isObj(data) && (data.dia === jornada(Date.now()) || data.dia === diaLocal(Date.now())) && p.split('/')[1].startsWith(data.dia + '_')) return;
       NO(); break;
     default: NO();
   }
@@ -476,6 +482,26 @@ async function imprimirDirecto(job) {
   const bytes = bytesTrabajo(job);
   if (process.env.VK_IMP_ARCHIVO) { fs.appendFileSync(process.env.VK_IMP_ARCHIVO, bytes); return; } // solo para pruebas
   await IMP.enviar(CFG.impresora.nombre, bytes, DATA_DIR);
+}
+
+/* ---------------- corrección única: ventas y gastos de madrugada pasan a su jornada ---------------- */
+function corregirJornadas() {
+  if (meta('jornadas')) return;
+  try {
+    let n = 0;
+    tx(() => {
+      for (const col of ['ventas', 'gastos']) {
+        for (const r of st.col.all(col)) {
+          const d = JSON.parse(r.data); const ts = Number(d.ts);
+          if (!ts || !d.dia) continue;
+          const j = jornada(ts);
+          if (j !== d.dia) { escribirLocal('update', r.path, { dia: j }); n++; }
+        }
+      }
+      setMeta('jornadas', new Date().toISOString());
+    });
+    if (n) { log('Jornadas: ' + n + ' registros de madrugada pasaron a su jornada.'); emitir(['ventas', 'gastos']); }
+  } catch (e) { log('Jornadas:', e.message); }
 }
 
 /* ---------------- http ---------------- */
@@ -841,6 +867,7 @@ server.listen(CFG.puerto, '0.0.0.0', () => {
   log(`En esta computadora: http://localhost:${CFG.puerto}`);
   for (const ip of ips()) log(`Desde celulares (mismo WiFi): http://${ip}:${CFG.puerto}`);
   respaldo('inicio');
+  corregirJornadas();
   setTimeout(() => detectarImpresora(), 5000);
   if (syncListo()) { SYNC.estado = 'esperando'; setTimeout(() => sincronizar().catch(() => { }), 3000); }
   setInterval(() => sincronizar().catch(() => { }), (Number(process.env.VK_SYNC_SEG) || 60) * 1000);
