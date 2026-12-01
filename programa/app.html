@@ -830,8 +830,10 @@ function vInv(){
   if(S.invVista==='mob')return sw+vMob();
   const all=Object.values(S.insumos).sort((a,b)=>String(a.nombre).localeCompare(b.nombre));
   const low=bajoStock();const valor=r2(all.reduce((a,i)=>a+Math.max(0,Number(i.stock||0))*Number(i.costo||0),0));
-  const fila=i=>{const b=Number(i.stock||0)<=Number(i.minimo||0);return `<div class="it"><div class="sp ${S.isAdmin?'click':''}" ${S.isAdmin?`data-act="editIns" data-id="${esc(i.id)}"`:''}><b>${esc(i.nombre)}</b> ${b?'<span class="pill bad">Bajo</span>':''}<div class="mute">Mínimo ${fmtQ(i.minimo)} · Costo ${L(i.costo)}/${esc(i.unidad||'u')}</div></div><div class="r"><b>${fmtQ(i.stock)} ${esc(i.unidad||'')}</b>${S.isAdmin?`<div><button class="btn sm" style="margin-top:4px" data-act="entrada" data-id="${esc(i.id)}">+ Entrada</button></div>`:''}</div></div>`};
-  return sw+`<div class="row"><h2 class="sp">Inventario de insumos</h2>${S.isAdmin?'<button class="btn p sm" data-act="nuevoIns">+ Insumo</button>':''}</div>
+  const fila=i=>{const b=Number(i.stock||0)<=Number(i.minimo||0);return `<div class="it"><div class="sp ${S.isAdmin?'click':''}" ${S.isAdmin?`data-act="editIns" data-id="${esc(i.id)}"`:''}><b>${esc(i.nombre)}</b> ${b?'<span class="pill bad">Bajo</span>':''}<div class="mute">Mínimo ${fmtQ(i.minimo)} · Costo ${L(i.costo)}/${esc(i.unidad||'u')}</div>${(()=>{const v=platosDeInsumo(i.id);return v.length?`<div class="mute" style="font-size:12px">🔗 Baja al vender: ${esc(v.slice(0,3).map(p=>p.nombre).join(', '))}${v.length>3?'…':''}</div>`:'<div style="font-size:12px;color:var(--bad)">⚠️ No vinculado: no baja al vender</div>'})()}</div><div class="r"><b>${fmtQ(i.stock)} ${esc(i.unidad||'')}</b>${S.isAdmin?`<div><button class="btn sm" style="margin-top:4px" data-act="entrada" data-id="${esc(i.id)}">+ Entrada</button></div>`:''}</div></div>`};
+  const sinV=insumosSinVinculo();
+  return sw+`<div class="row"><h2 class="sp">Inventario de insumos</h2>${S.isAdmin&&Object.keys(S.insumos).length?'<button class="btn sm" data-act="vincularInv" style="margin-right:6px">🔗 Vincular con el menú</button>':''}${S.isAdmin?'<button class="btn p sm" data-act="nuevoIns">+ Insumo</button>':''}</div>
+  ${sinV.length?`<div class="banner w" style="margin:8px 0"><b>${sinV.length} producto${sinV.length===1?'':'s'} no se descuenta${sinV.length===1?'':'n'} al vender</b> porque no está${sinV.length===1?'':'n'} vinculado${sinV.length===1?'':'s'} a ningún plato del menú: ${esc(sinV.slice(0,5).map(i=>i.nombre).join(', '))}${sinV.length>5?'…':''}.${S.isAdmin?' <button class="btn sm p" data-act="vincularInv" style="margin-left:6px">🔗 Vincular ahora</button>':' Avísale al administrador.'}</div>`:''}
   ${S.isAdmin?'':'<p class="mute" style="margin-top:-6px">Solo el administrador puede agregar insumos o registrar entradas.</p>'}
   <div class="kpis" style="margin-bottom:8px"><div class="kpi"><span>Insumos</span><b>${all.length}</b></div><div class="kpi"><span>Con stock bajo</span><b style="color:${low.length?'var(--bad)':'inherit'}">${low.length}</b></div><div class="kpi"><span>Valor en bodega</span><b>${L(valor)}</b></div></div>
   ${low.length?`<h3>⚠️ Por reponer</h3><div class="card"><div class="list">${low.map(fila).join('')}</div></div>`:''}
@@ -954,6 +956,50 @@ function verRevision(id,r0){
   });
 }
 const fmtQ=n=>(Number(n)||0).toLocaleString('es-HN',{maximumFractionDigits:3});
+/* ---------- vincular inventario con el menú (para que se descuente al vender) ---------- */
+const normN=s=>String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/budlight/g,'bud light').replace(/litg|lite/g,'light').replace(/draf\b/g,'draft').replace(/canadry|canadadry/g,'canada dry').replace(/sigarr/g,'cigarr').replace(/salva vida/g,'salvavida').replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
+const STOPN=new Set(['de','la','el','und','unidad','unidades','ml','l','y','con']);
+function simNombre(a,b){const tri=s=>{s=' '+normN(s).replace(/ /g,'')+' ';const m=new Map();for(let i=0;i<s.length-2;i++){const g=s.slice(i,i+3);m.set(g,(m.get(g)||0)+1)}return m};
+  const A=tri(a),B=tri(b);let inter=0,na=0,nb=0;A.forEach(v=>na+=v);B.forEach(v=>nb+=v);A.forEach((v,k)=>{inter+=Math.min(v,B.get(k)||0)});const dd=2*inter/(na+nb||1);
+  const tk=s=>normN(s).split(' ').filter(t=>t&&!STOPN.has(t));const ta=tk(a),tb=tk(b);
+  const ov=ta.filter(t=>tb.some(u=>u===t||(t.length>3&&u.length>3&&(u.startsWith(t)||t.startsWith(u))))).length;
+  return 0.5*dd+0.5*ov/Math.max(1,Math.min(ta.length,tb.length))-0.04*Math.max(0,tb.length-ov-1)}
+const platosDeInsumo=id=>Object.values(S.platos).filter(p=>(p.receta||[]).some(r=>r.insumoId===id));
+const insumosSinVinculo=()=>Object.values(S.insumos).filter(i=>!platosDeInsumo(i.id).length);
+function sugerirPlato(ins){const ps=Object.values(S.platos).filter(p=>p.activo!==false);const r=ps.map(p=>[simNombre(ins.nombre,p.nombre),p]).sort((a,b)=>b[0]-a[0]);
+  return r[0]&&r[0][0]>=0.7&&(!r[1]||r[0][0]-r[1][0]>=0.04)?r[0][1]:null}
+function vincularInv(){
+  const ins=Object.values(S.insumos).sort((a,b)=>String(a.nombre).localeCompare(b.nombre));
+  const ps=Object.values(S.platos).sort((a,b)=>String(a.categoria).localeCompare(String(b.categoria))||String(a.nombre).localeCompare(b.nombre));
+  const opts=sel=>'<option value="">— Elegir plato del menú —</option>'+[...new Set(ps.map(p=>p.categoria||'General'))].map(c=>`<optgroup label="${esc(c)}">${ps.filter(p=>(p.categoria||'General')===c).map(p=>`<option value="${esc(p.id)}" ${p.id===sel?'selected':''}>${esc(p.nombre)}</option>`).join('')}</optgroup>`).join('');
+  const fila=(pid,q,sug)=>`<div class="row vk" style="gap:6px;margin:4px 0"><select class="vkP sp" style="min-width:0">${opts(pid)}</select><input class="vkQ" inputmode="decimal" value="${esc(q??1)}" style="width:64px" title="Cuánto se descuenta por cada uno vendido">${sug?'<span class="pill w" title="Sugerido por el nombre">sugerido</span>':''}<button class="btn sm d" data-x="delV">✕</button></div>`;
+  let nSug=0;
+  const bloques=ins.map(i=>{const ya=platosDeInsumo(i.id);let rows;
+    if(ya.length)rows=ya.map(p=>fila(p.id,(p.receta.find(r=>r.insumoId===i.id)||{}).cantidad,false)).join('');
+    else{const s=sugerirPlato(i);if(s)nSug++;rows=s?fila(s.id,1,true):''}
+    return `<div class="card vb" data-ins="${esc(i.id)}" style="margin:8px 0;padding:10px 12px"><div class="row"><b class="sp">${esc(i.nombre)}</b><span class="mute">hay ${fmtQ(i.stock)} ${esc(i.unidad||'')}</span></div>
+      <div class="vrows">${rows}</div>${!ya.length&&!rows?'<div class="mute vnone" style="font-size:13px;color:var(--bad)">Sin vincular: no se descuenta al vender</div>':''}
+      <button class="btn sm" data-x="addV" style="margin-top:4px">+ Plato que lo usa</button></div>`}).join('');
+  openModal(`<h2>🔗 Vincular inventario con el menú</h2>
+   <p class="mute" style="margin-top:0">Para que un producto del inventario baje cuando se vende, hay que decirle al sistema <b>qué plato del menú lo usa y cuánto</b>. Ej.: "TOÑA LITG" → plato "Toña Light", cantidad 1. Una cubeta de 5 cervezas → cantidad 5. Una caja de cigarros → 20.</p>
+   ${nSug?`<div class="banner" style="margin-bottom:6px">Te dejé <b>${nSug} vínculos sugeridos</b> por el nombre. Revisa que estén bien antes de guardar.</div>`:''}
+   <div style="max-height:56vh;overflow:auto;padding-right:4px">${bloques}</div>
+   <div class="row" style="margin-top:12px"><button class="btn" data-x="cancel">Cancelar</button><button class="btn p sp" data-x="save">Guardar vínculos</button></div>`,
+  sh=>{sh.addEventListener('click',async e=>{const x=e.target.closest('[data-x]');if(!x)return;const k=x.dataset.x;
+    if(k==='cancel')closeModal();
+    else if(k==='addV'){const b=x.closest('.vb');b.querySelector('.vrows').insertAdjacentHTML('beforeend',fila('',1,false));const n=b.querySelector('.vnone');if(n)n.remove()}
+    else if(k==='delV')x.closest('.vk').remove();
+    else if(k==='save'){
+      const nuevo={};sh.querySelectorAll('.vb').forEach(b=>{const iid=b.dataset.ins;b.querySelectorAll('.vk').forEach(r=>{const pid=r.querySelector('.vkP').value;const q=r3(num(r.querySelector('.vkQ').value));if(pid&&q>0){(nuevo[pid]=nuevo[pid]||{})[iid]=q}})});
+      const ids=new Set(ins.map(i=>i.id));const cambios=[];
+      for(const p of Object.values(S.platos)){const viejo=(p.receta||[]);const resto=viejo.filter(r=>!ids.has(r.insumoId));const mas=Object.entries(nuevo[p.id]||{}).map(([insumoId,cantidad])=>({insumoId,cantidad}));const rec=[...resto,...mas];
+        const clave=a=>JSON.stringify([...a].map(r=>[r.insumoId,Number(r.cantidad)]).sort());if(clave(rec)!==clave(viejo))cambios.push([p,rec])}
+      if(!cambios.length){closeModal();toast('No hubo cambios');return}
+      x.disabled=true;x.textContent='Guardando…';let ok=0;
+      for(const [p,rec] of cambios){const {id,...data}=p;try{await W('platos/'+p.id,'set',{...data,receta:rec});ok++}catch(_){}}
+      closeModal();toast(`Listo: ${ok} plato${ok===1?'':'s'} actualizado${ok===1?'':'s'}. Desde ahora se descuenta al vender.`)}
+  })});
+}
 function editarInsumo(id){
   const i=id?S.insumos[id]:{nombre:'',unidad:'',stock:'',minimo:'',costo:''};
   openModal(`<h2>${id?'Editar insumo':'Nuevo insumo'}</h2>
@@ -1397,6 +1443,7 @@ document.addEventListener('click',async e=>{
     case 'nuevoPlato':editarPlato(null);break;
     case 'editPlato':editarPlato(id);break;
     case 'nuevoIns':if(S.isAdmin)editarInsumo(null);break;
+    case 'vincularInv':if(S.isAdmin)vincularInv();break;
     case 'invVista':S.invVista=b.dataset.v;render();break;
     case 'nuevoMob':if(S.isAdmin)editarMob(null);break;
     case 'editMob':if(S.isAdmin)editarMob(id);break;
