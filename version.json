@@ -1,16 +1,16 @@
 {
- "version": "3.1.0",
- "publicado": "2026-11-28T22:52:13",
+ "version": "3.2.0",
+ "publicado": "2026-12-01T10:36:43",
  "archivos": [
   {
    "nombre": "server.js",
-   "sha256": "0d27da024750de5b84eb5318666b327b31eb28f89b591e99551b0dc57972d4a7",
+   "sha256": "79997a7a1a24f0a748da871598a978f0048a95c4cb73ed6e21c80a6c7feb0546",
    "bytes": 61468
   },
   {
    "nombre": "app.html",
-   "sha256": "4223b4a42184a4f4b0e95a9cc4df4152f9c7512f2a32d1d1d72e07dc06ca75d7",
-   "bytes": 182326
+   "sha256": "774a44806a85508679e90744a70104f22028b3838f56ad08e32f1926d6ac7dbe",
+   "bytes": 185529
   },
   {
    "nombre": "impresion.js",
