@@ -803,7 +803,7 @@ function editarPlato(id){
    <label>Categoría</label><input id="pC" list="dlC" value="${esc(p.categoria||'')}" placeholder="Ej. Platos fuertes, Bebidas"><datalist id="dlC">${cats.map(c=>`<option value="${esc(c)}">`).join('')}</datalist>
    <label>Precio de venta (ISV incluido)</label><input id="pP" inputmode="decimal" value="${esc(p.precio)}">
    <label>Impuesto</label><select id="pT"><option value="15" ${Number(p.tasa)===15?'selected':''}>ISV 15% (comida y general)</option><option value="18" ${Number(p.tasa)===18?'selected':''}>ISV 18% (alcohol, tabaco, gaseosas)</option><option value="0" ${Number(p.tasa)===0?'selected':''}>Exento</option></select>
-   <label>Receta (insumos por porción)</label>${ins.length?`<div id="rec">${(p.receta||[]).map(fila).join('')}</div><button class="btn sm" data-x="addR">+ Insumo</button>`:'<p class="mute">Primero crea insumos en la pestaña Inventario.</p>'}
+   <label>Qué baja del inventario al venderlo <span class="mute" style="font-weight:400">(receta de cocina, o el producto ×1 si es bebida/cigarro)</span></label>${ins.length?`<div id="rec">${(p.receta||[]).map(fila).join('')}</div><button class="btn sm" data-x="addR">+ Insumo</button>`:'<p class="mute">Primero crea insumos en la pestaña Inventario.</p>'}
    <label class="check"><input type="checkbox" id="pK" ${p.cocina!==false?'checked':''}> Va a cocina (sale en la comanda)</label>
    <label class="check"><input type="checkbox" id="pA" ${p.activo!==false?'checked':''}> Visible en el menú</label>
    <div class="row" style="margin-top:16px">${id?'<button class="btn d" data-x="del">Eliminar</button>':''}<span class="sp"></span><button class="btn" data-x="cancel">Cancelar</button><button class="btn p" data-x="save">Guardar</button></div>`,
@@ -826,18 +826,20 @@ function editarPlato(id){
 
 /* ---------- INVENTARIO ---------- */
 function vInv(){
-  const sw=`<div class="seg" style="margin-bottom:12px"><button class="chip ${S.invVista!=='mob'?'on':''}" data-act="invVista" data-v="ins">🥩 Insumos</button><button class="chip ${S.invVista==='mob'?'on':''}" data-act="invVista" data-v="mob">🪑 Mobiliario y equipo${revisionVencida()?' ⚠️':''}</button></div>`;
+  const sw=`<div class="seg" style="margin-bottom:12px"><button class="chip ${S.invVista!=='mob'?'on':''}" data-act="invVista" data-v="ins">📦 Productos e insumos</button><button class="chip ${S.invVista==='mob'?'on':''}" data-act="invVista" data-v="mob">🪑 Mobiliario y equipo${revisionVencida()?' ⚠️':''}</button></div>`;
   if(S.invVista==='mob')return sw+vMob();
   const all=Object.values(S.insumos).sort((a,b)=>String(a.nombre).localeCompare(b.nombre));
   const low=bajoStock();const valor=r2(all.reduce((a,i)=>a+Math.max(0,Number(i.stock||0))*Number(i.costo||0),0));
-  const fila=i=>{const b=Number(i.stock||0)<=Number(i.minimo||0);return `<div class="it"><div class="sp ${S.isAdmin?'click':''}" ${S.isAdmin?`data-act="editIns" data-id="${esc(i.id)}"`:''}><b>${esc(i.nombre)}</b> ${b?'<span class="pill bad">Bajo</span>':''}<div class="mute">Mínimo ${fmtQ(i.minimo)} · Costo ${L(i.costo)}/${esc(i.unidad||'u')}</div>${(()=>{const v=platosDeInsumo(i.id);return v.length?`<div class="mute" style="font-size:12px">🔗 Baja al vender: ${esc(v.slice(0,3).map(p=>p.nombre).join(', '))}${v.length>3?'…':''}</div>`:'<div style="font-size:12px;color:var(--bad)">⚠️ No vinculado: no baja al vender</div>'})()}</div><div class="r"><b>${fmtQ(i.stock)} ${esc(i.unidad||'')}</b>${S.isAdmin?`<div><button class="btn sm" style="margin-top:4px" data-act="entrada" data-id="${esc(i.id)}">+ Entrada</button></div>`:''}</div></div>`};
-  const sinV=insumosSinVinculo();
-  return sw+`<div class="row"><h2 class="sp">Inventario de insumos</h2>${S.isAdmin&&Object.keys(S.insumos).length?'<button class="btn sm" data-act="vincularInv" style="margin-right:6px">🔗 Vincular con el menú</button>':''}${S.isAdmin?'<button class="btn p sm" data-act="nuevoIns">+ Insumo</button>':''}</div>
+  const fila=i=>{const b=Number(i.stock||0)<=Number(i.minimo||0);return `<div class="it"><div class="sp ${S.isAdmin?'click':''}" ${S.isAdmin?`data-act="editIns" data-id="${esc(i.id)}"`:''}><b>${esc(i.nombre)}</b> ${b?'<span class="pill bad">Bajo</span>':''}<div class="mute">Mínimo ${fmtQ(i.minimo)} · Costo ${L(i.costo)}/${esc(i.unidad||'u')}</div>${(()=>{const v=platosDeInsumo(i.id);return v.length?`<div class="mute" style="font-size:12px">${i.tipo==='producto'?'🍺 Baja al facturar':'🍳 Lo usan'}: ${esc(v.slice(0,3).map(p=>p.nombre+((p.receta.find(r=>r.insumoId===i.id)||{}).cantidad!=1&&i.tipo==='producto'?' ×'+fmtQ((p.receta.find(r=>r.insumoId===i.id)||{}).cantidad):'')).join(', '))}${v.length>3?'…':''}</div>`:i.tipo==='producto'?'<div style="font-size:12px;color:var(--bad)">⚠️ Sin plato del menú: no baja al facturar</div>':'<div class="mute" style="font-size:12px">Ningún platillo lo usa en su receta todavía</div>'})()}</div><div class="r"><b>${fmtQ(i.stock)} ${esc(i.unidad||'')}</b>${S.isAdmin?`<div><button class="btn sm" style="margin-top:4px" data-act="entrada" data-id="${esc(i.id)}">+ Entrada</button></div>`:''}</div></div>`};
+  const sinV=insumosSinVinculo().filter(i=>i.tipo==='producto');
+  const prods=all.filter(i=>i.tipo==='producto'),coc=all.filter(i=>i.tipo!=='producto');
+  return sw+`<div class="row"><h2 class="sp">Inventario</h2>${S.isAdmin&&Object.keys(S.insumos).length?'<button class="btn sm" data-act="vincularInv" style="margin-right:6px">🔗 Vincular con el menú</button>':''}${S.isAdmin?'<button class="btn p sm" data-act="nuevoIns">+ Agregar</button>':''}</div>
   ${sinV.length?`<div class="banner w" style="margin:8px 0"><b>${sinV.length} producto${sinV.length===1?'':'s'} no se descuenta${sinV.length===1?'':'n'} al vender</b> porque no está${sinV.length===1?'':'n'} vinculado${sinV.length===1?'':'s'} a ningún plato del menú: ${esc(sinV.slice(0,5).map(i=>i.nombre).join(', '))}${sinV.length>5?'…':''}.${S.isAdmin?' <button class="btn sm p" data-act="vincularInv" style="margin-left:6px">🔗 Vincular ahora</button>':' Avísale al administrador.'}</div>`:''}
   ${S.isAdmin?'':'<p class="mute" style="margin-top:-6px">Solo el administrador puede agregar insumos o registrar entradas.</p>'}
-  <div class="kpis" style="margin-bottom:8px"><div class="kpi"><span>Insumos</span><b>${all.length}</b></div><div class="kpi"><span>Con stock bajo</span><b style="color:${low.length?'var(--bad)':'inherit'}">${low.length}</b></div><div class="kpi"><span>Valor en bodega</span><b>${L(valor)}</b></div></div>
+  <div class="kpis" style="margin-bottom:8px"><div class="kpi"><span>Artículos</span><b>${all.length}</b></div><div class="kpi"><span>Con stock bajo</span><b style="color:${low.length?'var(--bad)':'inherit'}">${low.length}</b></div><div class="kpi"><span>Valor en bodega</span><b>${L(valor)}</b></div></div>
   ${low.length?`<h3>⚠️ Por reponer</h3><div class="card"><div class="list">${low.map(fila).join('')}</div></div>`:''}
-  <h3>Todos</h3><div class="card">${all.length?`<div class="list">${all.map(fila).join('')}</div>`:'<p class="mute">Agrega tus insumos (carne, arroz, tortillas, refrescos…) con su unidad de medida.</p>'}</div>`;
+  <h3>🍺 Productos <span class="mute" style="font-weight:400;font-size:13px">· bajan 1 unidad por cada una facturada</span></h3><div class="card">${prods.length?`<div class="list">${prods.map(fila).join('')}</div>`:'<p class="mute">Cervezas, refrescos, agua, cigarros… Al crearlos elige "Producto que se vende por unidad" y el plato del menú que lo vende.</p>'}</div>
+  <h3>🥩 Insumos de cocina <span class="mute" style="font-weight:400;font-size:13px">· bajan según la receta de cada platillo</span></h3><div class="card">${coc.length?`<div class="list">${coc.map(fila).join('')}</div>`:'<p class="mute">Carne, pollo, queso, tortillas… Se descuentan con la receta de cada platillo de comida (en Menú → editar plato).</p>'}</div>`;
 }
 /* ---------- MOBILIARIO Y EQUIPO ---------- */
 const CAT_MOB=['Mobiliario','Equipo','Envases','Vajilla y cristalería','Utensilios','Decoración','Otros'];
@@ -1001,20 +1003,34 @@ function vincularInv(){
   })});
 }
 function editarInsumo(id){
-  const i=id?S.insumos[id]:{nombre:'',unidad:'',stock:'',minimo:'',costo:''};
-  openModal(`<h2>${id?'Editar insumo':'Nuevo insumo'}</h2>
+  const i=id?S.insumos[id]:{nombre:'',unidad:'unidad',stock:'',minimo:'',costo:'',tipo:'producto'};
+  const tipo0=i.tipo||'insumo';
+  const vinc=id?platosDeInsumo(id):[];const pv=vinc[0]||null;const qv=pv?(pv.receta.find(r=>r.insumoId===id)||{}).cantidad:1;
+  const ps=Object.values(S.platos).sort((a,b)=>String(a.categoria).localeCompare(String(b.categoria))||String(a.nombre).localeCompare(b.nombre));
+  const optP=sel=>'<option value="">— Elegir plato del menú —</option>'+[...new Set(ps.map(p=>p.categoria||'General'))].map(c=>`<optgroup label="${esc(c)}">${ps.filter(p=>(p.categoria||'General')===c).map(p=>`<option value="${esc(p.id)}" ${p.id===sel?'selected':''}>${esc(p.nombre)}</option>`).join('')}</optgroup>`).join('');
+  openModal(`<h2>${id?'Editar':'Nuevo'} ${tipo0==='producto'?'producto':'insumo'}</h2>
+   <label>Tipo</label><select id="iT"><option value="producto" ${tipo0==='producto'?'selected':''}>🍺 Producto que se vende por unidad (cerveza, refresco, cigarro…)</option><option value="insumo" ${tipo0!=='producto'?'selected':''}>🥩 Insumo de cocina (se descuenta con la receta de los platillos)</option></select>
    <label>Nombre</label><input id="iN" value="${esc(i.nombre)}">
+   <div id="iPV" style="${tipo0==='producto'?'':'display:none'}"><label>Plato del menú con que se factura</label><div class="row" style="gap:6px"><select id="iP" class="sp" style="min-width:0">${optP(pv&&pv.id)}</select><input id="iQ" inputmode="decimal" value="${esc(qv??1)}" style="width:64px" title="Unidades que bajan por cada uno facturado"></div>
+    <p class="mute" style="margin:4px 0 0;font-size:12.5px">Cada vez que se factura ese plato, baja esta cantidad (normalmente 1).${vinc.length>1?` También lo usan: ${esc(vinc.slice(1).map(p=>p.nombre).join(', '))}.`:''}</p></div>
    <label>Unidad de medida</label><input id="iU" list="dlU" value="${esc(i.unidad||'')}" placeholder="lb, kg, unidad, litro…"><datalist id="dlU">${['unidad','lb','kg','g','oz','litro','ml','botella','lata','paquete','docena'].map(u=>`<option value="${u}">`).join('')}</datalist>
    <label>Existencia actual</label><input id="iS" inputmode="decimal" value="${esc(i.stock)}">
    <label>Mínimo (alerta de stock bajo)</label><input id="iM" inputmode="decimal" value="${esc(i.minimo)}">
    <label>Costo por unidad (L)</label><input id="iC" inputmode="decimal" value="${esc(i.costo)}">
    <div class="row" style="margin-top:16px">${id&&S.isAdmin?'<button class="btn d" data-x="del">Eliminar</button>':''}<span class="sp"></span><button class="btn" data-x="cancel">Cancelar</button>${S.canWrite?'<button class="btn p" data-x="save">Guardar</button>':''}</div>`,
-  sh=>{sh.addEventListener('click',async e=>{const x=e.target.closest('[data-x]');if(!x)return;const k=x.dataset.x;
+  sh=>{const selT=sh.querySelector('#iT');selT.onchange=()=>{sh.querySelector('#iPV').style.display=selT.value==='producto'?'':'none'};
+    const nomI=sh.querySelector('#iN');nomI.addEventListener('change',()=>{const sp=sh.querySelector('#iP');if(sp.value||selT.value!=='producto')return;const s=sugerirPlato({nombre:nomI.value});if(s)sp.value=s.id});
+    sh.addEventListener('click',async e=>{const x=e.target.closest('[data-x]');if(!x)return;const k=x.dataset.x;
     if(k==='cancel')closeModal();
-    else if(k==='del'){if(!twoTap(x))return;try{await W('insumos/'+id,'delete');closeModal();toast('Insumo eliminado')}catch(_){}}
+    else if(k==='del'){if(!twoTap(x))return;try{await W('insumos/'+id,'delete');closeModal();toast('Eliminado')}catch(_){}}
     else if(k==='save'){const nombre=sh.querySelector('#iN').value.trim();if(!nombre){toast('Escribe el nombre');return}
-      const data={nombre,unidad:sh.querySelector('#iU').value.trim()||'unidad',stock:r3(num(sh.querySelector('#iS').value)),minimo:r3(num(sh.querySelector('#iM').value)),costo:r2(num(sh.querySelector('#iC').value))};
-      x.disabled=true;try{await W('insumos/'+(id||nid()),'set',data);closeModal();toast('Insumo guardado')}catch(_){x.disabled=false}}
+      const tipo=selT.value;const iid=id||nid();
+      const data={nombre,tipo,unidad:sh.querySelector('#iU').value.trim()||'unidad',stock:r3(num(sh.querySelector('#iS').value)),minimo:r3(num(sh.querySelector('#iM').value)),costo:r2(num(sh.querySelector('#iC').value))};
+      x.disabled=true;try{await W('insumos/'+iid,'set',data);
+        if(tipo==='producto'){const pid=sh.querySelector('#iP').value;const q=r3(num(sh.querySelector('#iQ').value))||1;
+          if(pv&&pv.id!==pid){const {id:_x,...d0}=S.platos[pv.id];await W('platos/'+pv.id,'set',{...d0,receta:(d0.receta||[]).filter(r=>r.insumoId!==iid)})}
+          if(pid){const {id:_y,...d1}=S.platos[pid];await W('platos/'+pid,'set',{...d1,receta:[...(d1.receta||[]).filter(r=>r.insumoId!==iid),{insumoId:iid,cantidad:q}]})}}
+        closeModal();toast('Guardado')}catch(_){x.disabled=false}}
   })});
 }
 function entrada(id){

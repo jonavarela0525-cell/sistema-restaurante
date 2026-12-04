@@ -16,7 +16,7 @@ process.removeAllListeners('warning');
 const { DatabaseSync } = require('node:sqlite');
 const IMP = require('./impresion.js');
 
-const VERSION = '3.3.0';
+const VERSION = '3.4.0';
 const REPO_ACTUALIZACIONES = 'jonavarela0525-cell/sistema-restaurante'; // usuario/repositorio en GitHub
 const BASE = __dirname;
 const DATA_DIR = path.join(BASE, 'datos');
@@ -976,6 +976,43 @@ function jornadaDe(ts) {
   const corte = (ref.getDay() === 5 || ref.getDay() === 6) ? 3 : 1;
   return diaLocal((d.getHours() < corte ? ref : d).getTime());
 }
+/* Productos que se venden por unidad (cerveza, refresco, cigarro…): se marcan como "producto" y se
+ * enlazan con el plato del menú del mismo nombre, para que cada unidad facturada baje 1 del inventario.
+ * Los insumos de cocina (carne, etc.) siguen bajando solo por la receta de los platillos. Una sola vez, en la caja. */
+function simNombre(a, b) {
+  const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/budlight/g, 'bud light').replace(/litg|lite/g, 'light').replace(/draf\b/g, 'draft').replace(/canadry|canadadry/g, 'canada dry').replace(/sigarr/g, 'cigarr').replace(/salva vida/g, 'salvavida').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  const STOP = new Set(['de', 'la', 'el', 'und', 'unidad', 'unidades', 'ml', 'l', 'y', 'con']);
+  const tri = s => { s = ' ' + norm(s).replace(/ /g, '') + ' '; const m = new Map(); for (let i = 0; i < s.length - 2; i++) { const g = s.slice(i, i + 3); m.set(g, (m.get(g) || 0) + 1); } return m; };
+  const A = tri(a), B = tri(b); let inter = 0, na = 0, nb = 0; A.forEach(v => na += v); B.forEach(v => nb += v); A.forEach((v, k) => { inter += Math.min(v, B.get(k) || 0); });
+  const tk = s => norm(s).split(' ').filter(t => t && !STOP.has(t)); const ta = tk(a), tb = tk(b);
+  const ov = ta.filter(t => tb.some(u => u === t || (t.length > 3 && u.length > 3 && (u.startsWith(t) || t.startsWith(u))))).length;
+  return 0.5 * (2 * inter / (na + nb || 1)) + 0.5 * ov / Math.max(1, Math.min(ta.length, tb.length)) - 0.04 * Math.max(0, tb.length - ov - 1);
+}
+const COCINA_RX = /carne|res\b|cerdo|pollo|chuleta|queso|tortilla|harina|arroz|frijol|papa|aceite|cebolla|tomate|chile|salsa|especia|sal\b|azucar|azúcar|masa|pan\b|huevo|lechuga|crema|mantequilla|consom|birria|alita|tender|nugget|tocino|bacon|salchicha|limon|limón/i;
+(function migrarProductos() {
+  if (meta('migProductos', '') === '1' || CFG.facturaEnEsteEquipo === false) return;
+  try {
+    const docs = col => st.col.all(col).map(r => ({ id: r.path.split('/')[1], ...JSON.parse(r.data) }));
+    const ins = docs('insumos'), pl = docs('platos').filter(p => p.activo !== false);
+    const usados = new Set(); pl.forEach(p => (p.receta || []).forEach(r => usados.add(r.insumoId)));
+    const tomados = new Set(); let nP = 0, nV = 0;
+    tx(() => {
+      for (const i of ins) {
+        if (i.tipo) continue;
+        const prod = !COCINA_RX.test(i.nombre || '') && /unidad|botella|lata|caja|paquete|^u$|und/i.test(i.unidad || 'unidad');
+        escribirLocal('update', 'insumos/' + i.id, { tipo: prod ? 'producto' : 'insumo' }); if (prod) nP++;
+        if (!prod || usados.has(i.id)) continue;
+        const r = pl.filter(p => !(p.receta || []).length && !tomados.has(p.id)).map(p => [simNombre(i.nombre, p.nombre), p]).sort((a, b) => b[0] - a[0]);
+        if (r[0] && r[0][0] >= 0.7 && (!r[1] || r[0][0] - r[1][0] >= 0.04)) {
+          tomados.add(r[0][1].id); escribirLocal('update', 'platos/' + r[0][1].id, { receta: [{ insumoId: i.id, cantidad: 1 }] }); nV++;
+        }
+      }
+      setMeta('migProductos', '1');
+    });
+    if (nP || nV) log(`Inventario: ${nP} producto(s) por unidad; ${nV} enlazado(s) con su plato del menú`);
+  } catch (e) { log('No se pudieron enlazar los productos: ' + e.message); }
+})();
+
 (function migrarJornada() {
   if (meta('migJornada', '') === '1') return;
   let n = 0;
