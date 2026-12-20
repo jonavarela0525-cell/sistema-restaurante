@@ -166,6 +166,8 @@ dialog::backdrop{background:#0009}
    </div>
    <aside class="ticket" id="ticket">
     <div class="pagos" id="modoT" style="grid-template-columns:1fr 1fr;margin:0 0 12px"><button data-m="n" class="on">Factura normal</button><button data-m="v">Ventas varias del día</button></div>
+    <button class="ghost" id="verEspera" style="display:none;width:100%;margin:0 0 10px;border-color:#b3401f;color:#b3401f;font-weight:700"></button>
+    <div id="espPanel" style="display:none"></div>
     <h3>Factura</h3>
     <div class="pagos niv" id="niveles" style="grid-template-columns:repeat(4,1fr)"><button data-n="n" class="on">Normal</button><button data-n="d">Descuento</button><button data-n="m">Por mayor</button><button data-n="c" title="Al mismo precio que compra Vikingos (ej. facturas de la Casa de la Birria)">P. compra</button></div>
     <div id="lines"></div>
@@ -175,7 +177,7 @@ dialog::backdrop{background:#0009}
     <div id="efec" style="margin-top:8px"><input id="rec" type="number" inputmode="decimal" placeholder="Efectivo recibido (L)"><div class="cambio" id="cambio"></div></div>
     <div id="cred" class="f2" style="display:none"><div class="note" id="csaldo" style="grid-column:1/-1;color:#b3401f;font-weight:600"></div><input id="ctel" placeholder="Teléfono del cliente" inputmode="tel"><label style="font-size:13px;color:#7a6c60;display:flex;flex-direction:column">Vence el<input id="cven" type="date"></label></div>
     <button class="pri cobrar" id="cobrar">Cobrar</button>
-    <button class="ghost" id="vaciar" style="width:100%;margin-top:6px">Vaciar</button>
+    <div id="espBtns" style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px"><button class="ghost" id="aEspera">Poner en espera</button><button class="ghost" id="vaciar">Vaciar</button></div>
     <div id="varPanel" style="display:none"></div>
    </aside>
   </div>
@@ -1092,7 +1094,7 @@ const varItems=docs=>docs.flatMap(d=>Object.entries(d.items||{}).filter(([k,x])=
 function varAgrupar(items){const g={};items.forEach(x=>{const k=x.id+'|'+x.precio;g[k]=g[k]||{...x,cant:0,ents:[]};g[k].cant+=x.cant;g[k].ents.push(x)});return Object.values(g).sort((a,b)=>a.nom.localeCompare(b.nom))}
 function setModoVarias(v){modoVarias=v;$$('#modoT button').forEach(b=>b.classList.toggle('on',(b.dataset.m==='v')===v));
  $('#ticket h3').textContent=v?'Ventas varias del día':'Factura';
- ['.ticket .f2:not(#cred)','#pagos','#efec','#cred'].forEach(sel=>{const el=$(sel);if(el)el.style.display=v?'none':''});
+ ['.ticket .f2:not(#cred)','#pagos','#efec','#cred','#aEspera'].forEach(sel=>{const el=$(sel);if(el)el.style.display=v?'none':''});
  if(!v){$('#efec').style.display=pago==='Efectivo'?'':'none';$('#cred').style.display=pago==='Crédito'?'':'none'}
  $('#cobrar').textContent=v?'Agregar a ventas varias':'Cobrar';$('#varPanel').style.display=v?'':'none';renderVarias()}
 $('#modoT').onclick=e=>{const b=e.target.closest('button');if(b)setModoVarias(b.dataset.m==='v')};
@@ -1141,6 +1143,48 @@ function facturarVarias(docs){
   catch(er){toast('No se pudo facturar: '+er.message);b.disabled=false;b.textContent='Facturar'}};
 }
 
+/* ---------- FACTURAS EN ESPERA (borradores) ---------- */
+let ESP=[],espAbierto=false;
+const espTot=d=>(d.items||[]).reduce((s,x)=>s+x.precio*x.cant,0);
+function renderEspera(){
+ const b=$('#verEspera');if(!b)return;
+ b.style.display=ESP.length?'block':'none';
+ b.textContent=(espAbierto?'▲ ':'▼ ')+'Facturas en espera ('+ESP.length+')';
+ const pn=$('#espPanel');if(!ESP.length)espAbierto=false;pn.style.display=espAbierto?'':'none';if(!espAbierto)return;
+ pn.innerHTML=`<div style="border:2px solid #b3401f;border-radius:10px;padding:8px 10px;margin-bottom:12px">${ESP.map(d=>{const n=(d.items||[]).reduce((a,x)=>a+x.cant,0);
+  return `<div style="padding:8px 0;border-bottom:1px dashed #cfc5b8"><div style="display:flex;justify-content:space-between;gap:8px;font-weight:700"><span>${esc(d.nombre||d.cliente||'Sin nombre')}</span><span>${L(espTot(d))}</span></div><div style="font-size:12px;color:#7a6c60;margin:2px 0 6px">${n} artículo${n>1?'s':''} · ${new Date(d.ts).toLocaleString('es-HN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})}${d.por?' · '+esc(d.por):''}${d.equipo&&d.equipo!==(EST.equipo||'')?' · '+esc(d.equipo):''}</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px"><button class="pri" data-er="${esc(d.id)}" style="min-height:36px">Retomar</button><button class="ghost" data-ed="${esc(d.id)}" style="min-height:36px;color:#1f1712;border-color:#cfc5b8">Eliminar</button></div></div>`}).join('')}</div>`;
+}
+$('#verEspera').onclick=()=>{espAbierto=!espAbierto;renderEspera()};
+$('#aEspera').onclick=async()=>{
+ if(modoVarias)return;
+ if(!cart.length){toast('El ticket está vacío');return}
+ const b=$('#aEspera');if(b.disabled)return;b.disabled=true;
+ const cli=$('#cli').value.trim(),ts=Date.now(),id='e'+rid();
+ const nombre=cli||('Cliente en espera · '+new Date(ts).toLocaleTimeString('es-HN',{hour:'numeric',minute:'2-digit'}));
+ try{
+  await db.doc('espera/'+id).set({nombre,cliente:cli,rtn:$('#rtn').value.trim(),tel:$('#ctel').value.trim(),nivel,pago,items:cart.map(it=>({...it})),equipo:EST.equipo||'',por:S?.nombre||'',porId:S?.id||'',ts});
+  cart=[];nivel='n';$$('#niveles button').forEach(x=>x.classList.toggle('on',x.dataset.n==='n'));$('#csaldo').textContent='';$('#rec').value='';$('#ctel').value='';$('#cven').value='';$('#cli').value='';$('#rtn').value='';renderCart();renderPOS();
+  toast('Factura en espera: '+nombre);
+ }catch(er){toast('No se pudo poner en espera: '+er.message)}
+ b.disabled=false;
+};
+$('#espPanel').addEventListener('click',async e=>{
+ const r=e.target.closest('button[data-er]'),d=e.target.closest('button[data-ed]');
+ if(d){const x=ESP.find(z=>z.id===d.dataset.ed);if(!x)return;if(d.dataset.c!=='1'){d.dataset.c='1';d.textContent='¿Seguro?';return}
+  try{await db.doc('espera/'+x.id).delete();toast('Factura en espera eliminada')}catch(er){toast(er.message)}return}
+ if(!r)return;const x=ESP.find(z=>z.id===r.dataset.er);if(!x)return;
+ if(cart.length){toast('Primero cobra, pon en espera o vacía la factura actual');return}
+ if(modoVarias)setModoVarias(false);
+ const falt=[];cart=(x.items||[]).filter(it=>{const ok=P.some(p=>p.id===it.id);if(!ok)falt.push(it.nom);return ok}).map(it=>({...it}));
+ nivel=x.nivel||'n';$$('#niveles button').forEach(z=>z.classList.toggle('on',z.dataset.n===nivel));
+ $('#cli').value=x.cliente||'';$('#rtn').value=x.rtn||'';$('#ctel').value=x.tel||'';$('#rec').value='';
+ const pb=$(`#pagos button[data-p="${x.pago||'Efectivo'}"]`);if(pb)pb.click();
+ try{await db.doc('espera/'+x.id).delete()}catch(er){}
+ espAbierto=false;renderCart();renderPOS();renderEspera();$('#cli').dispatchEvent(new Event('input'));
+ toast(falt.length?'Retomada. Ya no existen: '+falt.join(', '):'Factura retomada: '+(x.nombre||''));
+ $('#ticket').scrollIntoView({behavior:'smooth'});
+});
+
 /* ---------- ARRANQUE ---------- */
 renderPOS();renderCart();renderInv();renderV();renderCR();
 function iniciarDatos(){
@@ -1151,6 +1195,7 @@ function iniciarDatos(){
  db.collection('ventas').where('pago','==','Crédito').limit(20000).onSnapshot(s=>{CR=s.docs.map(d=>({id:d.id,...d.data()}));renderCR();renderV();renderCaja();renderRep()},()=>{});
  db.doc('ajustes/negocio').onSnapshot(s=>{AJ=s.exists?s.data():{};renderAj()},()=>{});
  subV();subCaja();
+ db.collection('espera').onSnapshot(s=>{ESP=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.ts-b.ts);renderEspera()},()=>{});
  db.collection('abiertas').where('facturada','==',false).onSnapshot(s=>{AB=s.docs.map(d=>({id:d.id,...d.data()}));renderVarias();renderCaja()},()=>{});if(admin){cargarUsuarios();cargarBk();cargarSug();subRep()}
 }
 (async()=>{

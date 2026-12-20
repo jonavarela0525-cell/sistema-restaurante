@@ -1,11 +1,11 @@
 {
- "version": "1.8.0",
- "publicado": "2026-11-30T10:37:13",
+ "version": "1.9.0",
+ "publicado": "2026-12-20T00:45:00",
  "archivos": [
   {
    "nombre": "server.js",
-   "sha256": "4b261e49502ff108634d5f819516a2d023eca5952de8933f959035dbd0fb5e99",
-   "bytes": 51506
+   "sha256": "1678c38f0c07bff2f40875245aa2086f4a79c5d18a9a521ecef22f6b0b2934ee",
+   "bytes": 51753
   },
   {
    "nombre": "logo_ticket.js",
@@ -24,8 +24,8 @@
   },
   {
    "nombre": "app.html",
-   "sha256": "265ee58615913c705c10c9fdb5fbf86f07bbb2039a9e9d7a516c78e4d4125119",
-   "bytes": 233791
+   "sha256": "92e75c795a0d49265123f92ef3ba9ed53c1368c8ba9a75a67a01d82cb3f15ca2",
+   "bytes": 238054
   },
   {
    "nombre": "lanzador.js",
@@ -73,5 +73,5 @@
    "bytes": 44609
   }
  ],
- "cambios": "Jornadas como en la Casa de la Birria: domingo a jueves cierra a la 1 a. m., viernes y sábado a las 3 a. m."
+ "cambios": "Facturas en espera: guarda una factura a medias y retómala después."
 }

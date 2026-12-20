@@ -14,7 +14,7 @@ const crypto = require('crypto');
 process.removeAllListeners('warning');
 const { DatabaseSync } = require('node:sqlite');
 
-const VERSION = '1.8.0';
+const VERSION = '1.9.0';
 const REPO_ACTUALIZACIONES = 'jonavarela0525-cell/sistema-restaurante';
 const CARPETA_ACTUALIZACIONES = 'vikingos/';
 const BASE = __dirname;
@@ -214,6 +214,11 @@ function checkWrite(u, op, p, data, existe) {
       if (op === 'update' && existe && cur.facturada !== true && soloClaves(data, ['facturada', 'factura', 'ventaId', 'facturadaTs', 'facturadaPor']) && data.facturada === true) return;
       NO(); break;
     }
+    case 'espera':
+      // facturas en espera (borradores): cualquier usuario las crea, retoma o elimina
+      if (op === 'set' && !existe && isObj(data) && Array.isArray(data.items)) return;
+      if (op === 'delete') return;
+      NO(); break;
     case 'gastos':
       // cajeros: registrar gastos nuevos (anularlos solo el administrador)
       if (op === 'set' && !existe && isObj(data) && Number(data.monto) > 0) return;
