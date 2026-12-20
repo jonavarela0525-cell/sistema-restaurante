@@ -240,6 +240,7 @@ function render(){
   if(!S.ready){v.innerHTML='<div class="empty">Cargando…</div>';return}
   const f={mesas:vMesas,caja:vCaja,menu:vMenu,inv:vInv,rep:vRep,aj:vAjustes}[S.tab];
   v.innerHTML=f();
+  if(S.tab==='caja')filtrarCreditos();
   if(bus){const nb=$('#buscar');if(nb){nb.focus();try{nb.setSelectionRange(bus[0],bus[1])}catch(e){}}}
 
 }
@@ -708,6 +709,42 @@ function registrarAbono(id,monto,metodo){
   });
 }
 
+/* ---------- CRÉDITOS POR CLIENTE (buscar y sumar todas sus facturas) ---------- */
+const normCli=s=>String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').trim();
+function gruposCredito(lista){const g={};lista.filter(f=>!f.anulada).forEach(f=>{const k=normCli(f.cliente)||'(sin nombre)';const x=g[k]=g[k]||{k,nombre:f.cliente||'(sin nombre)',fs:[],total:0,saldo:0,venc:0,ult:''};
+  x.fs.push(f);x.total=r2(x.total+Number(f.totalPagar||0));x.saldo=r2(x.saldo+Number(f.saldo||0));if(f.saldo>0&&f.vence&&f.vence<hoy())x.venc++;if(String(f.fecha)>x.ult){x.ult=String(f.fecha);x.nombre=f.cliente||x.nombre}});
+  return Object.values(g).sort((a,b)=>b.saldo-a.saldo||a.nombre.localeCompare(b.nombre))}
+function vCreditos(){
+  const todos=S.crTodos&&S.crTodosLista;const lista=todos?S.crTodosLista:S.creditos;const gs=gruposCredito(lista);
+  const totS=r2(gs.reduce((a,x)=>a+x.saldo,0)),totT=r2(gs.reduce((a,x)=>a+x.total,0));
+  const busq=v=>esc(normCli([v.nombre,...v.fs.map(f=>[f.numero,f.mesa,f.rtn].join(' '))].join(' ')));
+  return `<div class="row" style="margin-top:16px"><h3 class="sp" style="margin:0">Créditos por cliente ${S.creditos.filter(f=>!f.anulada).length?`<span class="pill a">${gruposCredito(S.creditos).length}</span>`:''}</h3></div>
+  <div class="card" style="margin-top:8px">
+   <div class="row wrap" style="gap:6px;margin-bottom:8px"><input id="crQ" placeholder="🔎 Buscar cliente, nombre de la orden o # de factura" value="${esc(S.crQ||'')}" class="sp" style="min-width:200px">
+    <button class="chip ${!todos?'on':''}" data-act="crTodos" data-v="0">Con saldo</button><button class="chip ${todos?'on':''}" data-act="crTodos" data-v="1">Todos (incluye pagados)</button></div>
+   <div id="crSum" class="banner" style="margin-bottom:8px"></div>
+   ${gs.length?`<div class="list" id="crList">${gs.map(x=>`<div class="crG" data-q="${busq(x)}" data-saldo="${x.saldo}" data-total="${x.total}" data-n="${x.fs.length}">
+     <div class="it click" data-act="crAbrir" data-k="${esc(x.k)}"><div class="sp"><b>${esc(x.nombre)}</b> ${x.venc?`<span class="pill bad">${x.venc} vencida${x.venc===1?'':'s'}</span>`:''}<div class="mute">${x.fs.length} factura${x.fs.length===1?'':'s'} · total facturado ${L(x.total)}${x.total-x.saldo>0.004?` · pagado ${L(r2(x.total-x.saldo))}`:''}</div></div><div class="r"><b style="${x.saldo>0?'color:var(--bad)':''}">${L(x.saldo)}</b><div class="mute">debe</div></div></div>
+     <div class="crD" style="display:${S.crAbierto===x.k?'block':'none'};padding:0 0 8px 12px;border-left:3px solid var(--acc);margin-left:6px">
+      ${x.fs.sort((a,b)=>String(b.fecha).localeCompare(String(a.fecha))).map(f=>{const venc=f.saldo>0&&f.vence&&f.vence<hoy();return `<div class="it click" data-act="verCred" data-id="${esc(f.id)}"><div class="sp">${esc(f.numero)} ${venc?'<span class="pill bad">Vencido</span>':''}${f.saldo<=0?'<span class="pill ok">Pagada</span>':''}<div class="mute">${esc(fechaCorta(f.dia||String(f.fecha).slice(0,10)))}${f.mesa?' · '+esc(f.mesa):''}${f.vence&&f.saldo>0?' · vence '+esc(fechaCorta(f.vence)):''}</div></div><div class="r">${L(f.totalPagar)}<div class="mute">saldo ${L(f.saldo)}</div></div></div>`}).join('')}
+      <div class="row" style="gap:6px;margin-top:6px"><span class="sp mute">Suma: total ${L(x.total)} · saldo <b>${L(x.saldo)}</b></span><button class="btn sm" data-act="crImprimir" data-k="${esc(x.k)}">🖨️ Estado de cuenta</button></div>
+     </div></div>`).join('')}</div><p class="mute" id="crVacio" style="display:none">Ningún cliente coincide con la búsqueda.</p>`:`<p class="mute">${todos?'No hay facturas al crédito.':'No hay clientes con saldo pendiente.'}</p>`}
+   <div style="display:none" id="crTot" data-saldo="${totS}" data-total="${totT}"></div>
+  </div>`;
+}
+function filtrarCreditos(){const q=normCli(($('#crQ')||{}).value||'');S.crQ=($('#crQ')||{}).value||'';let n=0,c=0,sal=0,tot=0;
+  document.querySelectorAll('.crG').forEach(el=>{const ok=!q||q.split(' ').every(t=>el.dataset.q.includes(t));el.style.display=ok?'':'none';if(ok){c++;n+=Number(el.dataset.n);sal+=Number(el.dataset.saldo);tot+=Number(el.dataset.total)}});
+  const v=$('#crVacio');if(v)v.style.display=c||!document.querySelectorAll('.crG').length?'none':'';
+  const s=$('#crSum');if(s)s.innerHTML=`${q?`<b>${c}</b> cliente${c===1?'':'s'} coincide${c===1?'':'n'} · `:`<b>${c}</b> cliente${c===1?'':'s'} · `}${n} factura${n===1?'':'s'} · total facturado <b>${L(r2(tot))}</b> · saldo por cobrar <b style="color:var(--bad)">${L(r2(sal))}</b>`;
+  if(q&&c===1){const g=[...document.querySelectorAll('.crG')].find(el=>el.style.display!=='none');const d=g&&g.querySelector('.crD');if(d)d.style.display='block'}}
+function imprimirEstadoCuenta(k){const lista=S.crTodos&&S.crTodosLista?S.crTodosLista:S.creditos;const x=gruposCredito(lista).find(g=>g.k===k);if(!x)return;
+  const ls=[];const f=(a,b,n)=>ls.push({t:'f',a,b,n:!!n});
+  ls.push({t:'t',a:(S.negocio&&S.negocio.nombre)||'Restaurante'});ls.push({t:'c',a:'ESTADO DE CUENTA'});ls.push({t:'c',a:x.nombre});ls.push({t:'c',a:new Date().toLocaleString('es-HN')});
+  ls.push({t:'s',a:'FACTURAS AL CRÉDITO'});x.fs.forEach(fc=>{f(fc.numero+' '+fechaCorta(fc.dia||String(fc.fecha).slice(0,10)),L(fc.totalPagar));if(Number(fc.saldo)<=0)ls.push({t:'p',a:'   (pagada)'});else if(Number(fc.saldo)!==Number(fc.totalPagar))f('   saldo',L(fc.saldo))});
+  ls.push({t:'s',a:'RESUMEN'});f('Facturas',String(x.fs.length));f('Total facturado',L(x.total));f('Pagado',L(r2(x.total-x.saldo)));f('SALDO PENDIENTE',L(x.saldo),1);
+  ls.push({t:'p',a:' '});ls.push({t:'p',a:'Firma: ______________________'});
+  (async()=>{if(S.info.impresoraDirecta){try{await api('imprimir',{tipo:'reporte',lineas:ls});toast('Enviado a la impresora');return}catch(e){toast('Impresora directa: '+e.message)}}imprimir(docImpresion(fichaHTML(ls),'Estado de cuenta '+x.nombre))})();
+}
 /* ---------- CAJA ---------- */
 function vCaja(){
   const fs=[...S.facturasHoy].sort((a,b)=>String(b.fecha).localeCompare(String(a.fecha)));
@@ -718,8 +755,7 @@ function vCaja(){
   const totCred=r2(cr.reduce((a,f)=>a+Number(f.saldo||0),0));const abHoy=r2(S.abonosHoy.reduce((a,x)=>a+Number(x.monto||0),0));
   return `<h2 style="margin-bottom:2px">Caja de hoy</h2><p class="mute" style="margin:0 0 10px">Jornada del ${fechaCorta(hoy())} · ${horarioDe(hoy())}</p>
   <div class="kpis"><div class="kpi"><span>Vendido hoy</span><b>${L(tot)}</b></div><div class="kpi"><span>Facturas</span><b>${val.length}</b></div><div class="kpi"><span>Mesas abiertas</span><b>${pend.length}</b></div><div class="kpi"><span>En mesas sin cobrar</span><b>${L(pend.reduce((a,m)=>a+totalItems(m.items),0))}</b></div><div class="kpi"><span>Créditos por cobrar</span><b>${L(totCred)}</b></div><div class="kpi"><span>Abonos recibidos hoy</span><b>${L(abHoy)}</b></div><div class="kpi"><span>Gastos de hoy</span><b>${L(S.gastosHoy.filter(g=>!g.anulado).reduce((a,g)=>a+Number(g.monto||0),0))}</b></div></div>
-  <h3>Créditos pendientes ${cr.length?`<span class="pill a">${cr.length}</span>`:''}</h3>
-  <div class="card">${cr.length?`<div class="list">${cr.map(f=>{const venc=f.vence&&f.vence<hoy();return `<div class="it click" data-act="verCred" data-id="${esc(f.id)}"><div class="sp"><b>${esc(f.cliente)}</b> ${venc?'<span class="pill bad">Vencido</span>':''}<div class="mute">${esc(f.numero)} · vence ${esc(fechaCorta(f.vence))} · total ${L(f.totalPagar)}</div></div><div class="r"><b>${L(f.saldo)}</b><div class="mute">saldo</div></div></div>`}).join('')}</div>`:'<p class="mute">No hay clientes con saldo pendiente.</p>'}</div>
+  ${vCreditos()}
   <div class="row" style="margin-top:16px"><h3 class="sp" style="margin:0">Gastos de caja de hoy</h3>${S.canWrite?'<button class="btn sm p" data-act="nuevoGasto">+ Registrar gasto</button>':''}</div>
   <div class="card" style="margin-top:8px">${listaGastos()}</div>
   ${vCierre()}
@@ -1431,6 +1467,9 @@ document.addEventListener('click',async e=>{
     case 'verVarias':verVarias();break;
     case 'comandaYa':confirmarComanda(S.mesaAbierta);break;
     case 'verCred':verCredito(id);break;
+    case 'crAbrir':{const k=b.dataset.k;S.crAbierto=S.crAbierto===k?null:k;const d=b.parentElement.querySelector('.crD');document.querySelectorAll('.crD').forEach(x=>{if(x!==d)x.style.display='none'});if(d)d.style.display=S.crAbierto===k?'block':'none';break}
+    case 'crImprimir':imprimirEstadoCuenta(b.dataset.k);break;
+    case 'crTodos':{const v=b.dataset.v==='1';S.crTodos=v;if(v){try{const s=await S.db.collection('facturas').where('metodo','==','Crédito').get();S.crTodosLista=s.docs.map(d=>({id:d.id,...d.data()}))}catch(e){toast('No se pudieron cargar');S.crTodos=false}}render();setTimeout(filtrarCreditos,0);break}
     case 'nuevoUsr':editarUsuario(null);break;
     case 'editUsr':editarUsuario(id);break;
     case 'prueba':mandarAImprimir({tipo:'prueba'});break;
@@ -1483,7 +1522,7 @@ document.addEventListener('click',async e=>{
     case 'delMesa':{const m=S.mesas[id];if((m.items||[]).length){toast('La mesa tiene una orden abierta');break}if(!twoTap(b))break;try{await W('mesas/'+id,'delete')}catch(_){}break}
   }
 });
-document.addEventListener('input',e=>{if(/^den_\d+$/.test(e.target.id)){S.dirty=true;const t=r2(DENOM.reduce((a,d)=>a+d*Math.floor(num(($('#den_'+d)||{}).value)),0));const k=$('#cK');if(k)k.value=t?t.toFixed(2):'';calcCierre();return}if(e.target.id==='cK'||e.target.id==='cF'){S.dirty=true;calcCierre();return}if(e.target.id==='buscaF'){S.cajaBusca=e.target.value;const el=$('#listaF');if(el)el.innerHTML=listaFacturas();return}if(e.target.id!=='buscar'&&$('#view').contains(e.target))S.dirty=true;if(e.target.id==='buscar'){S.q=e.target.value;const g=$('#gridPlatos');if(g)g.innerHTML=gridPlatos(Object.values(S.platos).filter(p=>p.activo!==false).sort((a,b)=>String(a.nombre).localeCompare(b.nombre)))}});
+document.addEventListener('input',e=>{if(e.target.id==='crQ'){filtrarCreditos();return}if(/^den_\d+$/.test(e.target.id)){S.dirty=true;const t=r2(DENOM.reduce((a,d)=>a+d*Math.floor(num(($('#den_'+d)||{}).value)),0));const k=$('#cK');if(k)k.value=t?t.toFixed(2):'';calcCierre();return}if(e.target.id==='cK'||e.target.id==='cF'){S.dirty=true;calcCierre();return}if(e.target.id==='buscaF'){S.cajaBusca=e.target.value;const el=$('#listaF');if(el)el.innerHTML=listaFacturas();return}if(e.target.id!=='buscar'&&$('#view').contains(e.target))S.dirty=true;if(e.target.id==='buscar'){S.q=e.target.value;const g=$('#gridPlatos');if(g)g.innerHTML=gridPlatos(Object.values(S.platos).filter(p=>p.activo!==false).sort((a,b)=>String(a.nombre).localeCompare(b.nombre)))}});
 document.addEventListener('change',e=>{if(e.target.id==='rdDia'){S.dirty=false;if(e.target.value)cargarDia(e.target.value);return}if(e.target.id==='cajaFecha'){S.dirty=false;if(e.target.value)cargarDiaCaja(e.target.value);return}if(e.target.id==='eqFactura'){S.dirty=false;const v=e.target.checked;api('equipo',{factura:v}).then(r=>{S.info.factura=r.factura;toast(v?'Esta computadora cobra y factura':'Esta computadora ya no factura');render()}).catch(er=>toast(er.message));return}if(e.target.id==='fRest2'){const f=e.target.files&&e.target.files[0];if(f){openModal(`<h2>¿Restaurar este respaldo?</h2><p>${esc(f.name)}</p><p>Todos los datos actuales de esta computadora se reemplazarán por los del respaldo. La base actual se guarda aparte.</p><div class="row"><span class="sp"></span><button class="btn" data-x="c">Cancelar</button><button class="btn p" data-x="o">Restaurar</button></div>`,sh=>{sh.querySelector('[data-x=c]').onclick=closeModal;sh.querySelector('[data-x=o]').onclick=()=>{closeModal();confirmarRestaurar=true;restaurarRespaldo(f,false)}})}e.target.value='';return}if(e.target.id==='logoFile'){subirLogo(e.target.files&&e.target.files[0]);return}
   if(e.target.id==='aAP'){S.dirty=false;W('config/negocio','update',{ahorroPapel:e.target.checked}).then(()=>toast(e.target.checked?'Ahorro de papel activado':'Formato normal de impresión')).catch(()=>{});return}
   if(e.target.id==='aLF'){S.dirty=false;W('config/negocio','update',{logoFactura:e.target.checked}).then(()=>toast('Guardado')).catch(()=>{});return}if(e.target.id==='esImp'){try{localStorage.setItem('rs_impresora',e.target.checked?'1':'0')}catch(_){}S.dirty=false;escucharImpresiones();vigilarComandas();toast(e.target.checked?'Este dispositivo imprimirá las facturas':'Este dispositivo ya no imprime');return}const m=e.target.dataset&&e.target.dataset.mesa;if(m){const v=e.target.value.trim();S.dirty=false;if(v&&S.mesas[m]&&v!==S.mesas[m].nombre)mutate('mesas',m,()=>({nombre:v})).catch(()=>{})}});
